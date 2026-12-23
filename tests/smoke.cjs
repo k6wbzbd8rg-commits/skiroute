@@ -1,0 +1,115 @@
+/* Schneller Test der wichtigsten Abläufe in Handygröße: node tests/smoke.cjs
+   Braucht Playwright mit Chromium. Fremde Server (Karte, Satellit) werden blockiert. */
+const http = require('http'), fs = require('fs'), path = require('path');
+const { chromium, devices } = require('playwright');
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const server = http.createServer((q, s) => {
+  const f = path.join(ROOT, decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+  if (!f.startsWith(ROOT) || !fs.existsSync(f)) { s.writeHead(404); return s.end(); }
+  s.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
+});
+let bad = 0;
+const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info !== '' ? ' (' + info + ')' : ''}`); };
+
+(async () => {
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, locale: 'de-DE', acceptDownloads: true, permissions: ['geolocation'], geolocation: { longitude: 10.3, latitude: 46.98, accuracy: 5 } });
+  await ctx.route((u) => u.hostname !== '127.0.0.1', (r) => r.abort());
+  await ctx.addInitScript(() => { navigator.geolocation.watchPosition = () => 1; // Positionen kommen nur aus dem Test
+    if (!localStorage.getItem('sr.profile')) localStorage.setItem('sr.profile', JSON.stringify({ onboarded: true, area: 'ski' })); localStorage.setItem('sr.view', JSON.stringify({ c: [10.3, 46.98], z: 12 })); });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const ready = () => page.waitForFunction(() => mapReady && PLACES && lastList.length > 0, null, { timeout: 60000 });
+  await page.goto(base); await ready();
+  check('Karte zeigt Routen', true, await page.evaluate(() => lastList.length));
+  for (const k of ['log', 'rec', 'safe', 'profile', 'map']) await page.click(`#tabs [data-t="${k}"]`);
+  check('Kein Text ohne Übersetzung', await page.evaluate(() => Object.values(I18N).every((v) => v.length === LANGS.length && v.every(Boolean))));
+
+  /* Skitag: Lift, Abfahrt, Lift, Abfahrt; danach im Tal speichern */
+  const drive = (legs) => page.evaluate(async (legs) => {
+    let t = rec.testT || Date.now(), lat = rec.testLat || 46.98;
+    for (const [from, to, sec] of legs) for (let s = 0; s <= sec; s += 5) {
+      t += 5000; lat += 0.0002;
+      await onPos({ coords: { longitude: 10.3, latitude: lat, accuracy: 5 }, timestamp: t }, from + (to - from) * s / sec);
+    }
+    rec.testT = t; rec.testLat = lat;
+  }, legs);
+  const start = async () => { await page.click('#tabs [data-t="rec"]'); await page.click('#rStart'); await page.waitForFunction(() => rec); };
+  await start(); await drive([[1400, 1900, 420], [1900, 1400, 200], [1400, 1900, 420], [1900, 1400, 200]]);
+  await page.click('#rStop'); await page.waitForSelector('#dOk');
+  let tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
+  check('Skitag: 2 Abfahrten', tour.runs === 2, tour.runs); check('Skitag: 2 Lifte', tour.lifts === 2, tour.lifts);
+  await page.click('#dOk');
+
+  /* Pause unten vor dem Lift darf den Lift nicht zum Aufstieg machen */
+  await start(); await drive([[1900, 1400, 200], [1400, 1400, 1800], [1400, 1900, 420], [1900, 1400, 200]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+  tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
+  check('Pause im Tal: 2 Abfahrten, 1 Lift', tour.runs === 2 && tour.lifts === 1, `${tour.runs}/${tour.lifts}`);
+  await page.click('#dOk');
+
+  /* Pause mitten in der Abfahrt: wird live gezeigt, zählt nicht zur Abfahrtszeit und steht im Logbuch */
+  const stand = (sec) => page.evaluate(async (sec) => { for (let s = 0; s < sec; s += 20) { rec.testT += 20000; await onPos({ coords: { longitude: 10.3, latitude: rec.testLat, accuracy: 5 }, timestamp: rec.testT }, 1650); } live = null; updateRecView(); }, sec);
+  await start(); await drive([[1400, 1900, 420], [1900, 1650, 100]]); await stand(1200);
+  check('Laufende Pause sichtbar', await page.isVisible('#pauseNow'), await page.textContent('#pauseNow'));
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/pause-live.png' });
+  await drive([[1650, 1400, 100]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+  tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
+  check('Pause erkannt', Math.abs(tour.pauseMs / 60000 - 20) < 1.5 && tour.runs === 1 && tour.runMs < 260000, `Pause ${(tour.pauseMs / 60000).toFixed(1)} min, bergab ${(tour.runMs / 60000).toFixed(1)} min`);
+  check('Ablauf nach dem Beenden', (await page.locator('.flow > *').count()) === 3);
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/pause-ende.png' });
+  await page.click('#dOk'); await page.locator('#pLog [data-t]').first().click();
+  check('Tour im Logbuch öffnen', await page.isVisible('.flow .seg-pause')); await page.locator('.flow [data-leg]').last().click();
+  /* Rückblick: Tempo an jedem Punkt */
+  check('Rückblick zeigt schnellste Stelle', await page.evaluate(() => $('rpV').textContent === fmtN(replay.legs[replay.k].vmax * 3.6, 1)), await page.textContent('#rpV'));
+  await page.waitForFunction(() => !map.isMoving()); check('Abfahrt ist im Kartenausschnitt', await page.evaluate(() => { const top = $('sheet').getBoundingClientRect().top; return replay.legs[replay.k].pts.every((p) => { const q = map.project(p.c); return q.x > 0 && q.x < innerWidth && q.y > 0 && q.y < top; }); }));
+  const p0 = await page.textContent('#rpAt'); await page.fill('#rpPos', '30'); check('Anderer Punkt, andere Werte', (await page.textContent('#rpAt')) !== p0, await page.textContent('#rpAt'));
+  await page.evaluate(() => { const P = replay.legs[replay.k].pts; replay.tap(P.at(-1).c); }); check('Tippen auf die Linie', (await page.textContent('.speedpin')).includes('km/h'));
+  await page.click('#rpPrev'); await page.click('#rpClose'); check('Rückblick geschlossen', await page.evaluate(() => !replay && !$('pLog').hidden && map.getLayoutProperty('routes', 'visibility') === 'visible' && !document.querySelector('.speedpin')));
+  /* Aufnahme von vor diesem Update */
+  await page.evaluate(() => { const l = store.get('sr.tours', []); for (const k of ['segs', 'pauseMs', 'runMs', 'liftMs']) delete l[0][k]; store.set('sr.tours', l); showTab('log'); });
+  await page.locator('#pLog [data-t]').first().click(); check('Ältere Aufnahme wird nachgerechnet', await page.isVisible('.flow .seg-pause')); await page.click('#dClose');
+
+  /* Seite bricht mitten in der Aufnahme ab */
+  const before = await page.evaluate(() => store.get('sr.tours', []).length);
+  await start(); await drive([[1400, 1900, 420], [1900, 1600, 120]]);
+  await page.reload(); await ready();
+  const resume = await page.waitForSelector('#dResume', { timeout: 3000 }).catch(() => null);
+  check('Abgebrochene Aufnahme wird angeboten', !!resume);
+  if (resume) {
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/resume.png' });
+    await resume.click(); await page.waitForFunction(() => rec);
+    await drive([[1600, 1400, 80]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+    tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
+    check('Fortgesetzt und gespeichert', tour.runs === 1 && tour.lifts === 1 && tour.up > 480 && tour.up < 520, `${tour.runs}/${tour.lifts}, ${tour.up} m`);
+    await page.click('#dOk'); await page.reload(); await ready(); await page.waitForTimeout(500);
+    check('Nach dem Speichern keine Nachfrage mehr', await page.evaluate((n) => $('dlg').hidden && store.get('sr.tours', []).length === n + 1, before));
+  }
+
+  /* Voller Speicher: die neue Tour muss trotzdem ankommen */
+  await page.evaluate(() => {
+    const mk = (i) => ({ id: 'alt' + i, area: 'ski', name: 'Alt ' + i, date: Date.now() - (i + 1) * 864e5, dur: 36e5, dist: 1, up: 1, down: 1, vmax: 1, runs: 0, lifts: 0, pts: Array.from({ length: 4000 }, (_, k) => [10.12345, 46.12345, 1500, 1.7e12 + k]) });
+    const l = store.get('sr.tours', []); for (let i = 0; i < 400; i++) { l.push(mk(i)); try { localStorage.setItem('sr.tours', JSON.stringify(l)); } catch { break; } }
+    let n = 2e5; while (n >= 1) { try { localStorage.setItem('voll', (localStorage.getItem('voll') || '') + 'x'.repeat(n)); } catch { n = Math.floor(n / 2); } }
+  });
+  const top = await page.evaluate(() => store.get('sr.tours', [])[0].id);
+  await start(); await drive([[1900, 1400, 200]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+  check('Voller Speicher: Tour gesichert', await page.evaluate((id) => store.get('sr.tours', [])[0].down > 400 && store.get('sr.tours', [])[0].id !== id, top));
+  await page.click('#dOk');
+
+  /* GPX */
+  const gpxOf = async (sel) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.click(sel)]); return { name: d.suggestedFilename(), xml: fs.readFileSync(await d.path(), 'utf8') }; };
+  const valid = (xml) => page.evaluate((x) => { const d = new DOMParser().parseFromString(x, 'application/xml'); return d.querySelector('parsererror') ? 0 : d.querySelectorAll('trkpt').length; }, xml);
+  if (await page.$('#pLog [data-gpx]')) {
+    if (process.env.SHOTS) { await page.locator('#pLog [data-gpx]').first().scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOTS + '/log.png' }); }
+    const g = await gpxOf('#pLog [data-gpx]'); check('GPX einer Tour', (await valid(g.xml)) > 5 && g.xml.includes('<time>'), g.name);
+    await page.click('#tabs [data-t="map"]');
+    const n = await page.evaluate(() => { const r = [...ROUTES.values()].find((x) => x.name); openRoute(r.id); return r.ll.length; });
+    await page.waitForTimeout(900); if (process.env.SHOTS) { await page.evaluate(() => setSheet(2)); await page.waitForTimeout(500); await page.screenshot({ path: process.env.SHOTS + '/detail.png' }); }
+    const g2 = await gpxOf('#dGpx'); check('GPX einer Route', (await valid(g2.xml)) === n && !g2.xml.includes('<time>'), g2.name);
+  } else check('GPX vorhanden', false);
+  check('Keine Fehler in der Seite', !errors.length, errors.join(' | '));
+  await browser.close(); server.close(); process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

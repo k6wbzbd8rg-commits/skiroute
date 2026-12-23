@@ -224,10 +224,12 @@ function renderPlan() {
     ${r.brk && !ski ? `<p>☕ ${t('planPause')}${r.pause ? ': ' + esc(r.pause.name) : ''} · 45 min</p>` : ''}
     ${r.pois?.length ? `<div><h3>${t('planOnWay')}</h3><p class="mut">${r.pois.slice(0, 8).map((p) => `${p.type === 'hut' ? '🏠' : '⛰️'} ${esc(p.name)}${p.ele ? ' (' + fmtN(p.ele) + ' m)' : ''}`).join('<br>')}</p></div>` : ''}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
+    ${gpxBtn()}
     <p class="hint">${t('dataNote')}</p></div>`;
   $('dClose').onclick = () => { selected = null; setSel(null); renderSheet(); };
   $('dNav').onclick = () => { navRoute = r; showTab('rec'); };
   $('d3d').onclick = () => { if (!terrainOn) setTerrain(true); fitRoute(r, { pitch: 65, bearing: -20, maxZoom: 13.5, duration: 1600 }); };
+  bindGpx(r);
   $('pEdit').onclick = () => { ensureQ(r); planDialog(); };
   $('pAgain').onclick = () => { ensureQ(r); planQ.seed++; runPlan(); };
   requestAnimationFrame(() => profileChart($('prof'), $('profInfo'), r));
