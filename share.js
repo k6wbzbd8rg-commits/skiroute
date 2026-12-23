@@ -3,13 +3,31 @@
    Dieser Teil der Adresse wird nicht an den Webserver übertragen. */
 
 const LINK_BASE = 'https://k6wbzbd8rg-commits.github.io/skiroute/';
-const linkUrl = (data) => (location.protocol === 'https:' ? location.origin + location.pathname : LINK_BASE) + '#s=' + packLink(data);
+const linkUrl = (data, nums) => (location.protocol === 'https:' ? location.origin + location.pathname : LINK_BASE) + '#s=' + packLink(data) + (nums ? '.' + packNums(nums) : '');
 function packLink(data) {
   const bytes = new TextEncoder().encode(JSON.stringify(data));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function unpackLink(s) {
   try { const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); return Array.isArray(d) ? d : null; } catch { return null; }
+}
+/* Ganze Zahlen platzsparend: je Zeichen 5 Bit, kleine Zahlen brauchen nur ein Zeichen */
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+function packNums(a) {
+  let s = ''; for (let v of a) { v = v < 0 ? -v * 2 - 1 : v * 2; for (;;) { const r = v % 32; v = Math.floor(v / 32); s += ABC[r + (v ? 32 : 0)]; if (!v) break; } }
+  return s;
+}
+function unpackNums(s) {
+  const out = []; let v = 0, m = 1;
+  for (const c of s) { const x = ABC.indexOf(c); v += (x % 32) * m; if (x >= 32) m *= 32; else { out.push(v % 2 ? -(v + 1) / 2 : v / 2); v = 0; m = 1; } }
+  return out;
+}
+/* Linie mit Höhen als Abstände von Punkt zu Punkt */
+function packLine(ll, alts) { const out = []; let x = 0, y = 0, z = 0; ll.forEach((p, i) => { const a = Math.round(p[0] * 1e5), b = Math.round(p[1] * 1e5), c = Math.round(alts[i]); out.push(a - x, b - y, c - z); x = a; y = b; z = c; }); return out; }
+function unpackLine(n) {
+  const ll = [], alts = []; let x = 0, y = 0, z = 0; if (n.length < 6 || n.length % 3) return null;
+  for (let i = 0; i < n.length; i += 3) { x += n[i]; y += n[i + 1]; z += n[i + 2]; if (!spot(x / 1e5, y / 1e5) || num(z, -100, 5000) === null) return null; ll.push([x / 1e5, y / 1e5]); alts.push(z); }
+  return { ll, alts };
 }
 
 /* Links kommen von außen: nur gültige Werte annehmen */
@@ -19,13 +37,19 @@ const spot = (lon, lat) => (num(lon, 3.5, 18.5) && num(lat, 42.8, 49.2) ? [lon, 
 const lvl = (v) => (Number.isInteger(v) ? num(v, 1, 4) : null);
 
 /* ---------- Route teilen ---------- */
-/* Geplante Route: ['p', Bereich, Ort, lon, lat, Können, Stunden, Vorliebe, Pause, Startlift, Durchgang, Können 2, Gruppe, Variante, Länge]
+/* Der Link enthält die fertige Route, damit sie nach Updates der App und bei anderen gesperrten Liften dieselbe bleibt.
+   Skirunde: ['s', Ort, lon, lat, Angaben, Gruppe, Treffpunkt] und je Gruppe die Zahlenliste aus planner.js
+   Fußweg:   ['w', Bereich, Ort, lon, lat, Angaben, über, Höhenmeter, Stunden, fehlendes Ziel] und die Linie
    Vorhandene Tour: ['t', Bereich, Id, lon, lat] */
 function routeLink(r) {
-  if (r.plan === 'ski' || r.plan === 'walk') { const a = r.ask; return linkUrl(['p', r.area, r.place.name, ...r.place.c, a.level, a.hours, a.pref, a.brk ? 1 : 0, a.start, a.seed, a.level2, r.group || 0, a.at || 0, r.len]); }
+  if (r.plan === 'ski') {
+    const [a, b] = r.group ? [r.other, r] : [r, r.other], m = r.meet, n = Math.round;
+    return linkUrl(['s', r.place.name, ...r.place.c, r.ask, r.group || 0, b ? [m.type, m.name || '', ...m.c, n(m.a.d), n(m.a.t), n(m.b.d), n(m.b.t)] : 0], [a.code.length, ...a.code, ...(b ? b.code : [])]);
+  }
+  if (r.plan === 'walk') return linkUrl(['w', r.area, r.place.name, ...r.place.c, r.ask, r.via, r.gain, +r.walkH.toFixed(3), r.miss || 0], packLine(r.ll, r.alts));
   return linkUrl(['t', r.plan ? r.area : area, r.id, +r.ll[0][0].toFixed(4), +r.ll[0][1].toFixed(4)]);
 }
-const canShare = (r) => (r.plan === 'ski' || r.plan === 'walk' ? !!r.ask : true); // vor diesem Update gespeicherte Routen haben noch keine Angaben
+const canShare = (r) => (r.plan === 'ski' || r.plan === 'walk' ? !!r.ask && (r.plan === 'walk' ? !!r.walkH : !!r.code) : true); // vor diesem Update gespeicherte Routen haben noch keine Angaben
 const shareBtn = (r) => (canShare(r) ? `<button class="btn alt wide" id="dShare">🔗 ${t('shareRoute')}</button>` : '');
 function bindShare(r) {
   if (!$('dShare')) return;
@@ -47,11 +71,11 @@ async function sendLink(name, text, url) {
 /* Link öffnen. Liefert true, wenn einer da war. */
 let linkOpened = false; // dann fragt die App erst später nach einer abgebrochenen Aufnahme, gesichert bleibt sie
 function openLink(href) {
-  const m = /#s=([\w-]+)/.exec(href); if (!m) return false;
+  const m = /#s=([\w-]+)(?:\.([\w-]+))?/.exec(href); if (!m) return false;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   const d = unpackLink(m[1]);
   if (rec) { toast(t('recNote')); return true; } // laufende Aufnahme nicht stören
-  const ok = d && ({ p: openPlanLink, t: openTourLink, f: openFriendLink })[d[0]]?.(d);
+  const ok = d && ({ s: openSkiLink, w: openWalkLink, t: openTourLink, f: openFriendLink })[d[0]]?.(d, unpackNums(m[2] || ''));
   if (ok) linkOpened = true; else toast(t('shareBad'), 6000);
   return !!ok;
 }
@@ -60,18 +84,40 @@ function useArea(a) { selected = null; setSel(null); area = a; profile.area = a;
 const loadingDialog = () => openDialog(`<h2>${t('shareLoading')}</h2><div class="bar"><i style="width:40%"></i></div>`);
 function linkFailed() { closeDialog(); toast(t('shareGone'), 7000); if (!profile.onboarded) onboarding(0); }
 
-function openPlanLink([, a, place, lon, lat, level, hours, pref, brk, start, seed, level2, group, at, len]) {
-  const c = spot(lon, lat), ski = a === 'ski', prefs = PLAN_PREFS[ski ? 'ski' : 'walk'], v = Array.isArray(at) ? at : null;
-  if (!['ski', 'wandern', 'trail'].includes(a) || !c || !lvl(level) || !num(hours, 1, 8) || !prefs.includes(pref) || !Number.isInteger(num(seed, 1, 999))) return false;
-  if (ski ? !str(start, 40) : !v || !Number.isInteger(num(v[0], 1, 99)) || !Number.isInteger(num(v[1], 0, 9)) || !num(v[2], 0.5, 2)) return false;
-  (async () => {
-    loadingDialog(); useArea(a); if (!(await mapLoaded())) return linkFailed();
-    planQ = { area: a, place: { name: str(place, 60) || '?', c }, level, hours, pref, brk: brk === 1, start: ski ? str(start, 40) : null, starts: null, seed, two: ski && !!lvl(level2), level2: lvl(level2) || 1, at: v };
-    await runPlan();
-    if (!selected?.plan) return;
-    if (group === 1 && selected.other) { const n = swapGroup(selected); savePlan(n); showPlan(n); }
-    if (!(Math.abs(selected.len - len) <= len * 0.02)) toast(t('shareDiffers'), 7000);
-  })();
+/* Angaben prüfen; was fehlt oder unbekannt ist, bekommt einen üblichen Wert */
+function readAsk(a, area, place, c) {
+  a = a && typeof a === 'object' ? a : {}; const prefs = PLAN_PREFS[area === 'ski' ? 'ski' : 'walk'], level = lvl(a.level) || 2, level2 = lvl(a.level2);
+  return { area, place: { name: str(place, 60) || '?', c }, level, hours: num(a.hours, 1, 8) || 4, pref: prefs.includes(a.pref) ? a.pref : 'explore', brk: !!a.brk, start: str(a.start, 40) || null, starts: null, seed: Number.isInteger(num(a.seed, 1, 999)) ? a.seed : 1, two: !!level2, level2: level2 || Math.max(1, level - 1) };
+}
+async function openShared(area, make) {
+  loadingDialog(); useArea(area); if (!(await mapLoaded())) return linkFailed();
+  let r = null; try { r = await make(); } catch (e) { console.error(e); }
+  if (!r) return linkFailed();
+  closeDialog(); focus = { name: r.place.name, c: r.place.c }; savePlan(r); showPlan(r);
+}
+function openSkiLink([, place, lon, lat, ask, group, meet], nums) {
+  const c = spot(lon, lat), cut = 1 + nums[0]; if (!c || !(cut > 1 && cut <= nums.length)) return false;
+  const q = readAsk(ask, 'ski', place, c); let m = null;
+  if (meet) {
+    if (!Array.isArray(meet) || !spot(meet[2], meet[3]) || meet.slice(4, 8).some((v) => num(v, 0, 3e5) === null) || meet.length !== 8) return false;
+    m = { type: meet[0] === 'hut' ? 'hut' : 'lift', name: str(meet[1], 80), c: spot(meet[2], meet[3]), a: { d: meet[4], t: meet[5] }, b: { d: meet[6], t: meet[7] } };
+  }
+  openShared('ski', async () => {
+    const G = await skiNet(c), a = Planner.restoreSki(G, nums.slice(1, cut), { level: q.level }); if (!a) return null;
+    if (!m) return skiRoute({ ...q, two: false }, a);
+    const b = Planner.restoreSki(G, nums.slice(cut), { level: q.level2 }); if (!b) return null;
+    const r = groupRoutes({ ...q, two: true }, { a, b, meet: m }); return group === 1 ? swapGroup(r) : r;
+  });
+  return true;
+}
+function openWalkLink([, a, place, lon, lat, ask, via, up, h, miss], nums) {
+  const c = spot(lon, lat), line = unpackLine(nums);
+  if (!['wandern', 'trail'].includes(a) || !c || !line || num(up, 0, 1e4) === null || !num(h, 0.05, 48)) return false;
+  openShared(a, async () => {
+    const near = (p) => Math.abs(p[1] - c[1]) < 0.25 && Math.abs(p[0] - c[0]) < 0.35 && nearestOnLine([p[0], p[1]], line.ll).d < 90;
+    const pois = ['peak', 'hut'].flatMap((type) => PLACES[type + 's'].filter(near).map((p) => ({ name: p[2], ele: p[3], type })));
+    return walkRoute(readAsk(ask, a, place, c), { ...line, via: str(via, 80), up, h, startOff: hav(c, line.ll[0]), miss: miss === 'peak' || miss === 'hut' ? miss : null, pois });
+  });
   return true;
 }
 function openTourLink([, a, id, lon, lat]) {

@@ -21,7 +21,7 @@ Fahren zwei Gruppen mit unterschiedlichem Können, sucht `planGroups` für jede 
 
 `share.js` kommt ohne Server aus. Alles steckt im Link hinter `#s=`:
 
-- **Geplante Route:** nur die Angaben aus dem Fragebogen. Das Handy des Empfängers rechnet dieselbe Route neu aus und meldet, wenn sie abweicht. Änderungen an `planner.js` oder an den Daten können alte Links verändern.
+- **Geplante Route:** die fertige Route, nicht nur die Angaben aus dem Fragebogen. Skirunden stehen als Folge von Lift- und Pistenabschnitten darin (`encodeSki` und `restoreSki` in `planner.js`), Wanderungen als Linie. Fällt eine Piste aus den Daten heraus, sagt die App, dass die Route nicht geladen werden kann.
 - **Vorhandene Tour:** Bereich, OpenStreetMap-Id und Startpunkt.
 - **Einladung:** Name und Saison-Summen, keine Orte. Der Stand von Freunden ändert sich nur mit einem neuen Link.
 

@@ -218,7 +218,43 @@ const Planner = (() => {
     });
     ski(best.fin);
     steps.forEach((s, i) => (s.d1 = i + 1 < steps.length ? steps[i + 1].d0 : d));
-    return { ll, alts, steps, stat, len: Math.round(d), time: t, sig: chain.map((s) => LF[s.li].l.id + (LF[s.li].down ? '-' : '')).join() };
+    return { ll, alts, steps, stat, len: Math.round(d), time: t, code: encodeSki(G, chain, best.fin), sig: chain.map((s) => LF[s.li].l.id + (LF[s.li].down ? '-' : '')).join() };
+  }
+
+  /* ---------- Fertige Runde als Zahlenliste, zum Verschicken im Link ---------- */
+  /* Pisten und Lifte stehen mit ihrer OpenStreetMap-Nummer darin. So bleibt die Runde gleich, auch wenn sich dieser Planer ändert. */
+  const idNum = (id) => +id.slice(1) * 2 + (id[0] === 'r' ? 1 : 0), numId = (n) => (n % 2 ? 'r' : 'w') + Math.floor(n / 2);
+  function encodeSki(G, chain, fin) {
+    const ids = new Map(), body = [], ix = (id) => { if (!ids.has(id)) ids.set(id, ids.size); return ids.get(id); };
+    const path = (p) => {
+      if (!p) return body.push(-1);
+      const segs = [];
+      for (const x of p.nodes) { const s = segs[segs.length - 1], a = G.pos[x], id = G.pid[x]; if (s && s.id === id && Math.abs(a - s.b) === 1 && (s.a === s.b || Math.sign(a - s.b) === Math.sign(s.b - s.a))) s.b = a; else segs.push({ id, a, b: a }); }
+      body.push(Math.round(p.time), segs.length); for (const s of segs) body.push(ix(G.runs[s.id].r.id), s.a, s.b - s.a);
+    };
+    for (const s of chain) { path(s.path); body.push(ix(G.LF[s.li].l.id) * 2 + (G.LF[s.li].down ? 1 : 0)); }
+    path(fin);
+    return [ids.size, ...[...ids.keys()].map(idNum), chain.length, ...body];
+  }
+  /* Gegenstück: null, wenn die Liste kaputt ist oder es eine Piste oder einen Lift nicht mehr gibt */
+  function restoreSki(G, code, o) {
+    let i = 0; const next = () => { const v = code[i++]; if (!Number.isInteger(v)) throw new Error('code'); return v; };
+    try {
+      const ids = Array.from({ length: Math.min(500, next()) }, () => numId(next())), runOf = new Map(G.runs.map((q, k) => [q.r.id, k])), n = next(), chain = [];
+      const path = () => {
+        const time = next(); if (time < 0) return null;
+        const nodes = []; let dist = 0;
+        for (let k = next(); k > 0; k--) {
+          const run = G.runs[runOf.get(ids[next()])], a = next(), d = next(), b = a + d;
+          if (!run || a < 0 || b < 0 || a >= run.n || b >= run.n) throw new Error('run');
+          for (let p = a, s = Math.sign(d) || 1; ; p += s) { const x = run.base + p; if (p !== a) dist += Math.hypot(G.P[x][0] - G.P[x - s][0], G.P[x][1] - G.P[x - s][1]); nodes.push(x); if (p === b) break; }
+        }
+        return { nodes, dist, time, segs: [], cells: [] };
+      };
+      if (n < 1 || n > 200) return null;
+      for (let k = 0; k < n; k++) { const p = path(), v = next(), li = G.LF.findIndex((f) => f.l.id === ids[Math.floor(v / 2)] && f.down === (v % 2 === 1)); if (li < 0) return null; chain.push({ li, path: p }); }
+      return assemble(G, chain, { fin: path() }, o);
+    } catch { return null; }
   }
 
   /* ---------- Zwei Gruppen mit gemeinsamem Treffpunkt ---------- */
@@ -340,6 +376,6 @@ const Planner = (() => {
     const pick = []; for (const r of res) { if (pick.length >= 6) break; if (pick.every((q) => { let c = 0, tot = 0; for (const e of r.set) { tot += e.m; if (q.set.has(e)) c += e.m; } return c / tot < 0.6; })) pick.push(r); }
     return pick;
   }
-  return { buildSki, skiStarts, planSki, planGroups, buildWalk, planWalk };
+  return { buildSki, skiStarts, planSki, planGroups, restoreSki, buildWalk, planWalk };
 })();
 if (typeof module !== 'undefined') module.exports = Planner;

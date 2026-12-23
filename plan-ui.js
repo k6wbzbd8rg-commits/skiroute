@@ -73,12 +73,11 @@ function drawPlanDialog() {
 }
 
 /* ---------- Daten für die Rechnung ---------- */
-const byId = (a, b) => (a.id < b.id ? -1 : 1); // feste Reihenfolge, damit ein geteilter Link überall dieselbe Route ergibt
 async function skiNet(c) {
   const key = c.join(); if (planNet?.key === key) return planNet.G;
   const box = [c[0] - 0.17, c[1] - 0.12, c[0] + 0.17, c[1] + 0.12], hit = (b) => b[2] > box[0] && b[0] < box[2] && b[3] > box[1] && b[1] < box[3];
   await placesReady; await loadBox(box[0] - 0.1, box[1] - 0.1, box[2] + 0.1, box[3] + 0.1);
-  const G = Planner.buildSki([...ROUTES.values()].filter((r) => r.kind === 'p' && hit(r.b)).sort(byId), [...LIFTS.values()].filter((l) => hit(l.b)).sort(byId), c);
+  const G = Planner.buildSki([...ROUTES.values()].filter((r) => r.kind === 'p' && hit(r.b)), [...LIFTS.values()].filter((l) => hit(l.b)), c);
   planNet = { key, G }; return G;
 }
 async function loadStarts() {
@@ -94,7 +93,7 @@ async function walkNet(c, reach) {
   await placesReady; await Promise.all([loadBox(box[0] - 0.25, box[1] - 0.25, box[2] + 0.25, box[3] + 0.25), loadChunk('long')]);
   const lines = [], inn = (p) => p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3];
   const cut = (r, ll, alts) => { let a = []; const flush = (i) => { if (a.length > 1) lines.push({ name: r.name, osm: r.osm, ll: a, alts: alts && alts.slice(i - a.length, i) }); a = []; }; ll.forEach((p, i) => (inn(p) ? a.push(p) : flush(i))); flush(ll.length); };
-  for (const r of [...ROUTES.values()].sort(byId)) if (r.kind === 'w' && r.b[2] > box[0] && r.b[0] < box[2] && r.b[3] > box[1] && r.b[1] < box[3]) { cut(r, r.ll, r.alts); for (const x of r.extra) cut(r, x, null); }
+  for (const r of [...ROUTES.values()]) if (r.kind === 'w' && r.b[2] > box[0] && r.b[0] < box[2] && r.b[3] > box[1] && r.b[1] < box[3]) { cut(r, r.ll, r.alts); for (const x of r.extra) cut(r, x, null); }
   // Nebenstücke haben keine gespeicherte Höhe: aus dem Höhenmodell ergänzen
   const known = new Map(), k = (p) => p.join(); for (const l of lines) if (l.alts) l.ll.forEach((p, i) => known.set(k(p), l.alts[i]));
   const miss = new Map(); for (const l of lines) if (!l.alts) for (const p of l.ll) if (!known.has(k(p))) miss.set(k(p), p);
@@ -120,7 +119,7 @@ async function runPlan() {
   if (rt.plan !== 'match') savePlan(rt);
   showPlan(rt);
 }
-/* Angaben, mit denen sich dieselbe Route auf einem anderen Handy wieder berechnen lässt */
+/* Angaben aus dem Fragebogen, damit man sie bei einer geteilten Route ändern kann */
 const askOf = (q) => ({ level: q.level, hours: q.hours, pref: q.pref, brk: !!q.brk, start: q.start || null, seed: q.seed, level2: q.area === 'ski' && q.two ? q.level2 : 0 });
 const cutSteps = (steps, f) => steps.map((s) => ({ ...s, d0: s.d0 * f, d1: s.d1 * f }));
 function pauseSpot(r) { // Hütte nahe der Mitte der Route
@@ -137,18 +136,20 @@ async function makeSki(q) {
   const G = await skiNet(q.place.c), o = { level: q.level, hours: q.hours, pref: q.pref, breakMin: q.brk ? 45 : 0, start: q.start, seed: q.seed };
   if (!q.two) { const r = Planner.planSki(G, o); return r && skiRoute(q, r); }
   const huts = PLACES.huts.filter((h) => Math.abs(h[1] - q.place.c[1]) < 0.2 && Math.abs(h[0] - q.place.c[0]) < 0.3).map((h) => ({ c: [h[0], h[1]], name: h[2] }));
-  const g = Planner.planGroups(G, { ...o, level2: q.level2 }, huts); if (!g) return null;
+  const g = Planner.planGroups(G, { ...o, level2: q.level2 }, huts); return g && groupRoutes(q, g);
+}
+function groupRoutes(q, g) {
   const name = g.meet.type === 'hut' ? g.meet.name : t('famTop', { p: g.meet.name || t('planLiftUp') }), mk = (r, m, m2, lv) => {
     const rt = skiRoute(q, r), wait = Math.max(0, m2.t - m.t); rt.pause = { name, c: g.meet.c, d: m.d * rt.dist.at(-1) / Math.max(1, r.len) };
     rt.meetH = m.t / 3600; rt.waitH = wait / 3600; rt.planH += rt.waitH; rt.lv = lv; return rt;
   };
   const a = mk(g.a, g.meet.a, g.meet.b, q.level), b = mk(g.b, g.meet.b, g.meet.a, q.level2);
-  a.group = 0; b.group = 1; a.other = b; return a;
+  a.group = 0; b.group = 1; a.other = b; a.meet = b.meet = g.meet; return a;
 }
 /* Zwei Gruppen: die Runde der anderen Gruppe anzeigen */
 function swapGroup(r) { const { other, ...rest } = r; return { ...other, dist: cum(other.ll), other: rest }; }
 function skiRoute(q, r) {
-  const rt = { id: 'plan', plan: 'ski', kind: 'p', area: 'ski', name: t('planRound', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: Math.round(r.stat.up), top: Math.round(Math.max(...r.alts)), ask: askOf(q), stat: r.stat, grade: Math.max(1, r.stat.maxGrade) };
+  const rt = { id: 'plan', plan: 'ski', kind: 'p', area: 'ski', name: t('planRound', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: Math.round(r.stat.up), top: Math.round(Math.max(...r.alts)), ask: askOf(q), code: r.code, stat: r.stat, grade: Math.max(1, r.stat.maxGrade) };
   finishPlan(rt); rt.steps = cutSteps(r.steps, rt.dist.at(-1) / Math.max(1, r.len));
   rt.planH = r.time / 3600 + (q.brk ? 0.75 : 0); rt.brk = q.brk; rt.pause = q.brk ? pauseSpot(rt) : null;
   rt.free = r.steps.some((s) => s.k === 'run' && s.parts.some((p) => p.free)); rt.short = rt.planH < q.hours * 0.75;
@@ -158,16 +159,19 @@ let walkAlt = null;
 async function makeWalk(q) {
   const v = q.area === 'trail' ? 8 : 4, reach = Math.min(16, Math.max(4, q.hours * v * 0.45)), G = await walkNet(q.place.c, reach);
   const key = JSON.stringify([q.area, q.place.c, q.level, q.hours, q.pref, q.brk]);
-  const at = q.at; q.at = null; // geteilte Route: genau diese Variante [Durchgang, Nummer, Tempo]
-  if (at || walkAlt?.key !== key || walkAlt.i + 1 >= walkAlt.list.length) {
-    const seed = at ? at[0] : walkAlt?.key === key ? walkAlt.seed + 1 : 1, pace = at ? at[2] : profile.pace[q.area] || 1, near = (p) => Math.abs(p[1] - q.place.c[1]) < 0.15 && Math.abs(p[0] - q.place.c[0]) < 0.22;
+  if (walkAlt?.key !== key || walkAlt.i + 1 >= walkAlt.list.length) {
+    const seed = walkAlt?.key === key ? walkAlt.seed + 1 : 1, near = (p) => Math.abs(p[1] - q.place.c[1]) < 0.15 && Math.abs(p[0] - q.place.c[0]) < 0.22;
     const pois = [...PLACES.peaks.filter(near).map((p) => ({ c: [p[0], p[1]], name: p[2], ele: p[3], type: 'peak' })), ...PLACES.huts.filter(near).map((p) => ({ c: [p[0], p[1]], name: p[2], ele: p[3], type: 'hut' }))];
-    walkAlt = { key, seed, pace, i: at ? at[1] - 1 : -1, list: Planner.planWalk(G, q.place.c, pois, { area: q.area, level: q.level, hours: q.hours, breakMin: q.brk ? 45 : 0, pref: q.pref, seed, pace }) };
+    walkAlt = { key, seed, i: -1, list: Planner.planWalk(G, q.place.c, pois, { area: q.area, level: q.level, hours: q.hours, breakMin: q.brk ? 45 : 0, pref: q.pref, seed, pace: profile.pace[q.area] || 1 }) };
   }
   const r = walkAlt.list[++walkAlt.i]; if (!r) return null;
-  const rt = { id: 'plan', plan: 'walk', kind: 'w', area: q.area, name: r.via ? t('planVia', { p: r.via.name }) : t('planLoop', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: r.up, top: Math.round(Math.max(...r.alts)), osm: null, ask: { ...askOf(q), at: [walkAlt.seed, walkAlt.i, walkAlt.pace] } };
+  const miss = (q.pref === 'peak' || q.pref === 'hut') && !r.pois.some((p) => p.type === q.pref) ? q.pref : null;
+  return walkRoute(q, { ...r, via: r.via?.name, miss });
+}
+function walkRoute(q, r) {
+  const rt = { id: 'plan', plan: 'walk', kind: 'w', area: q.area, name: r.via ? t('planVia', { p: r.via }) : t('planLoop', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: r.up, top: Math.round(Math.max(...r.alts)), osm: null, ask: askOf(q), via: r.via || '', walkH: r.h };
   finishPlan(rt); analyse(rt); rt.planH = r.h + (q.brk ? 0.75 : 0); rt.brk = q.brk; rt.pause = q.brk ? pauseSpot(rt) : null; rt.startOff = r.startOff;
-  rt.miss = (q.pref === 'peak' || q.pref === 'hut') && !r.pois.some((p) => p.type === q.pref) ? q.pref : null;
+  rt.miss = r.miss;
   rt.pois = r.pois.map((p) => ({ name: p.name, ele: p.ele, type: p.type }));
   return rt;
 }
@@ -265,7 +269,7 @@ function renderPlan() {
 }
 function ensureQ(r) { // nach einem Neuladen gibt es den Fragebogen noch nicht
   if (planQ && planQ.area === r.area && (!r.ask || (planQ.seed === r.ask.seed && planQ.place.name === r.place.name))) return;
-  if (r.ask) { planQ = { ...r.ask, at: null, two: !!r.ask.level2, level2: r.ask.level2 || Math.max(1, r.ask.level - 1), area: r.area, place: r.place, starts: null }; if (r.area === 'ski') loadStarts(); return; }
+  if (r.ask) { planQ = { ...r.ask, two: !!r.ask.level2, level2: r.ask.level2 || Math.max(1, r.ask.level - 1), area: r.area, place: r.place, starts: null }; if (r.area === 'ski') loadStarts(); return; }
   planQ = { area: r.area, place: r.place, level: levelOf(r.area), hours: Math.max(1, Math.round((r.planH || r.fullH) * 2) / 2), pref: 'explore', brk: !!r.brk, start: null, seed: 1, starts: null };
   if (r.area === 'ski') loadStarts();
 }
