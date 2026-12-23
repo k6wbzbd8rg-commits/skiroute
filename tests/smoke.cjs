@@ -39,16 +39,38 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   }, legs);
   const start = async () => { await page.click('#tabs [data-t="rec"]'); await page.click('#rStart'); await page.waitForFunction(() => rec); };
   await start(); await drive([[1400, 1900, 420], [1900, 1400, 200], [1400, 1900, 420], [1900, 1400, 200]]);
-  await page.click('#rStop');
+  await page.click('#rStop'); await page.waitForSelector('#dOk');
   let tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
   check('Skitag: 2 Abfahrten', tour.runs === 2, tour.runs); check('Skitag: 2 Lifte', tour.lifts === 2, tour.lifts);
   await page.click('#dOk');
 
   /* Pause unten vor dem Lift darf den Lift nicht zum Aufstieg machen */
-  await start(); await drive([[1900, 1400, 200], [1400, 1400, 1800], [1400, 1900, 420], [1900, 1400, 200]]); await page.click('#rStop');
+  await start(); await drive([[1900, 1400, 200], [1400, 1400, 1800], [1400, 1900, 420], [1900, 1400, 200]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
   tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
   check('Pause im Tal: 2 Abfahrten, 1 Lift', tour.runs === 2 && tour.lifts === 1, `${tour.runs}/${tour.lifts}`);
   await page.click('#dOk');
+
+  /* Pause mitten in der Abfahrt: wird live gezeigt, zählt nicht zur Abfahrtszeit und steht im Logbuch */
+  const stand = (sec) => page.evaluate(async (sec) => { for (let s = 0; s < sec; s += 20) { rec.testT += 20000; await onPos({ coords: { longitude: 10.3, latitude: rec.testLat, accuracy: 5 }, timestamp: rec.testT }, 1650); } live = null; updateRecView(); }, sec);
+  await start(); await drive([[1400, 1900, 420], [1900, 1650, 100]]); await stand(1200);
+  check('Laufende Pause sichtbar', await page.isVisible('#pauseNow'), await page.textContent('#pauseNow'));
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/pause-live.png' });
+  await drive([[1650, 1400, 100]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+  tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
+  check('Pause erkannt', Math.abs(tour.pauseMs / 60000 - 20) < 1.5 && tour.runs === 1 && tour.runMs < 260000, `Pause ${(tour.pauseMs / 60000).toFixed(1)} min, bergab ${(tour.runMs / 60000).toFixed(1)} min`);
+  check('Ablauf nach dem Beenden', (await page.locator('.flow > *').count()) === 3);
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/pause-ende.png' });
+  await page.click('#dOk'); await page.locator('#pLog [data-t]').first().click();
+  check('Tour im Logbuch öffnen', await page.isVisible('.flow .seg-pause')); await page.locator('.flow [data-leg]').last().click();
+  /* Rückblick: Tempo an jedem Punkt */
+  check('Rückblick zeigt schnellste Stelle', await page.evaluate(() => $('rpV').textContent === fmtN(replay.legs[replay.k].vmax * 3.6, 1)), await page.textContent('#rpV'));
+  await page.waitForFunction(() => !map.isMoving()); check('Abfahrt ist im Kartenausschnitt', await page.evaluate(() => { const top = $('sheet').getBoundingClientRect().top; return replay.legs[replay.k].pts.every((p) => { const q = map.project(p.c); return q.x > 0 && q.x < innerWidth && q.y > 0 && q.y < top; }); }));
+  const p0 = await page.textContent('#rpAt'); await page.fill('#rpPos', '30'); check('Anderer Punkt, andere Werte', (await page.textContent('#rpAt')) !== p0, await page.textContent('#rpAt'));
+  await page.evaluate(() => { const P = replay.legs[replay.k].pts; replay.tap(P.at(-1).c); }); check('Tippen auf die Linie', (await page.textContent('.speedpin')).includes('km/h'));
+  await page.click('#rpPrev'); await page.click('#rpClose'); check('Rückblick geschlossen', await page.evaluate(() => !replay && !$('pLog').hidden && map.getLayoutProperty('routes', 'visibility') === 'visible' && !document.querySelector('.speedpin')));
+  /* Aufnahme von vor diesem Update */
+  await page.evaluate(() => { const l = store.get('sr.tours', []); for (const k of ['segs', 'pauseMs', 'runMs', 'liftMs']) delete l[0][k]; store.set('sr.tours', l); showTab('log'); });
+  await page.locator('#pLog [data-t]').first().click(); check('Ältere Aufnahme wird nachgerechnet', await page.isVisible('.flow .seg-pause')); await page.click('#dClose');
 
   /* Seite bricht mitten in der Aufnahme ab */
   const before = await page.evaluate(() => store.get('sr.tours', []).length);
@@ -59,7 +81,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   if (resume) {
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/resume.png' });
     await resume.click(); await page.waitForFunction(() => rec);
-    await drive([[1600, 1400, 80]]); await page.click('#rStop');
+    await drive([[1600, 1400, 80]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
     tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
     check('Fortgesetzt und gespeichert', tour.runs === 1 && tour.lifts === 1 && tour.up > 480 && tour.up < 520, `${tour.runs}/${tour.lifts}, ${tour.up} m`);
     await page.click('#dOk'); await page.reload(); await ready(); await page.waitForTimeout(500);
@@ -73,7 +95,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     let n = 2e5; while (n >= 1) { try { localStorage.setItem('voll', (localStorage.getItem('voll') || '') + 'x'.repeat(n)); } catch { n = Math.floor(n / 2); } }
   });
   const top = await page.evaluate(() => store.get('sr.tours', [])[0].id);
-  await start(); await drive([[1900, 1400, 200]]); await page.click('#rStop');
+  await start(); await drive([[1900, 1400, 200]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
   check('Voller Speicher: Tour gesichert', await page.evaluate((id) => store.get('sr.tours', [])[0].down > 400 && store.get('sr.tours', [])[0].id !== id, top));
   await page.click('#dOk');
 
