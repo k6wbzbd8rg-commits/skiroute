@@ -395,9 +395,11 @@ function renderDetail() {
     ${r.from || r.to ? `<p class="mut">${esc(r.from || '?')} → ${esc(r.to || '?')}</p>` : ''}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
     <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
+    ${shareBtn(r)}
     ${Math.abs(exp - base) > 0.05 ? `<p class="hint">${t('paceNote', { a: fmtDur(base * 3600000), b: fmtDur(exp * 3600000) })}</p>` : ''}
     ${r.desc ? `<p class="small mut">${esc(r.desc)}</p>` : ''}
     <p class="hint">${t('safetyShort')} · <a href="https://www.openstreetmap.org/${r.id[0] === 'r' ? 'relation' : 'way'}/${r.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a></p></div>`;
+  bindShare(r);
   $('dClose').onclick = () => { selected = null; setSel(null); renderSheet(); };
   $('dNav').onclick = () => { navRoute = r; showTab('rec'); };
   $('d3d').onclick = () => { if (!terrainOn) setTerrain(true); fitRoute(r, { pitch: 65, bearing: -20, maxZoom: 13.5, duration: 1600 }); };
@@ -756,9 +758,11 @@ function renderLog() {
       <div class="stats"><div class="stat"><b>${tot.days.size}</b><span>${t('daysOut')}</span></div><div class="stat"><b class="upc">${fmtN(tot.up)} m</b><span>${t('ascent')}</span></div><div class="stat"><b>${fmtDist(tot.dist)}</b><span>${t('distance')}</span></div></div>
       ${Object.entries(by).map(([a, s]) => `<div class="row between small"><span>${AREAS[a].em} ${t('area_' + a)} · ${s.n}×</span><span class="mut">↑ ${fmtN(s.up)} m · ${fmtDur(s.dur)}${a === 'ski' ? ' · ' + s.runs + ' ' + t('runs') + ' · ' + fmtN(s.vmax * 3.6) + ' km/h' : ''}</span></div>`).join('') || `<p class="mut">${t('noToursYet')}</p>`}
     </div>
+    ${friendsCard()}
     <div class="card stack"><h3>${t('yourLevel')}</h3>${levelCards()}</div>
     <h3>${t('tours')}</h3>
     <div class="list">${tours.map((x) => `<button class="ritem" data-t="${x.id}"><span class="grade" style="background:${AREAS[x.area].color}">${AREAS[x.area].em}</span><span class="txt"><b>${esc(x.name)}</b><span class="meta">${fmtDate(x.date)} · ${fmtDur(x.dur)} · ${fmtDist(x.dist)} · ↑ ${fmtN(x.up)} m${x.area === 'ski' ? ' · ' + x.runs + ' ' + t('runs') : ''}${x.ratio ? ' · ' + (x.ratio >= 1 ? '+' : '') + Math.round((x.ratio - 1) * 100) + ' %' : ''}${x.sim ? ' · ' + t('simShort') : ''}</span></span></button>`).join('') || `<p class="empty">${t('noToursYet')}</p>`}</div></div>`;
+  bindFriends();
   $('pLog').querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { const x = tours.find((y) => y.id === b.dataset.t); showTab('map'); map.getSource('track').setData(fc([lineF(x.pts.map((p) => [p[0], p[1]]))])); const bb = new maplibregl.LngLatBounds(); x.pts.forEach((p) => bb.extend([p[0], p[1]])); map.fitBounds(bb, { padding: sheetPad(), maxZoom: 14 }); }));
 }
 function levelCards() {
@@ -850,5 +854,6 @@ setLang(lang);
 initMap();
 placesReady.then(() => refreshRoutes());
 
-if (!profile.onboarded) onboarding(0);
+if (!openLink(location.href) && !profile.onboarded) onboarding(0);
+addEventListener('hashchange', () => openLink(location.href));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

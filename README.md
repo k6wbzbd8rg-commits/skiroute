@@ -14,3 +14,15 @@ Daten: © OpenStreetMap-Mitwirkende (ODbL). Karte: OpenFreeMap. Gelände: Mapzen
 - **Skitour, Schneeschuh:** passende vorhandene Touren, keine eigenen Kombinationen (Lawinengefahr).
 
 Ob Lifte und Pisten offen sind, ist nicht bekannt.
+
+Fahren zwei Gruppen mit unterschiedlichem Können, sucht `planGroups` für jede eine Runde, die sich zur ähnlichen Zeit an einer Hütte oder Bergstation treffen (höchstens 30 min Wartezeit).
+
+## Teilen, Freunde und Rangliste
+
+`share.js` kommt ohne Server aus. Alles steckt im Link hinter `#s=`:
+
+- **Geplante Route:** nur die Angaben aus dem Fragebogen. Das Handy des Empfängers rechnet dieselbe Route neu aus und meldet, wenn sie abweicht. Änderungen an `planner.js` oder an den Daten können alte Links verändern.
+- **Vorhandene Tour:** Bereich, OpenStreetMap-Id und Startpunkt.
+- **Einladung:** Name und Saison-Summen, keine Orte. Der Stand von Freunden ändert sich nur mit einem neuen Link.
+
+Tempo zählt in der Rangliste absichtlich nicht, simulierte Touren auch nicht.
