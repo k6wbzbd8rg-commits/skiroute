@@ -13,7 +13,13 @@ Daten: © OpenStreetMap-Mitwirkende (ODbL). Karte: OpenFreeMap. Gelände: Mapzen
 - **Wandern, Trailrunning:** Rundwege auf markierten Wegen.
 - **Skitour, Schneeschuh:** passende vorhandene Touren, keine eigenen Kombinationen (Lawinengefahr).
 
-Ob Lifte und Pisten offen sind, ist nicht bekannt.
+Mehrere Vorlieben lassen sich kombinieren. Gestartet wird nur an Talstationen: Für die großen Gebiete stehen sie mit Ort in `SKI_AREAS`, sonst gilt jede Talstation, die man nicht mit einem tieferen Lift erreicht.
+
+**Was ist offen?** `status.js` holt die Meldungen von [LiftRadar](https://liftradar.eu/api) (kostenlos, CC BY 4.0, etwa drei Aktualisierungen am Tag, keine amtliche Auskunft) und ordnet sie über Pistennummer, Schwierigkeit und Name den Kartendaten zu. Geschlossenes kommt nicht in die Route. Was keine Meldung hat, wird gemieden und mit „?“ gekennzeichnet, schwarze Pisten und Freeride ohne Meldung sind ausgeschlossen. Gibt es für ein Gebiet keine Meldung oder ist sie älter als 30 Stunden, sagt die App das deutlich. Vor einer kommerziellen Nutzung sind die Bedingungen der ursprünglichen Quellen zu klären.
+
+**Tipps** (`TIPS` in `plan-ui.js`) sind einzeln geprüft: [Gipfelalm Hohe Salve](https://www.skiwelt.at/gipfelalm-hohe-salve), [Kummereralm](https://www.skiwelt.at/en/info/kummereralm-scheffau), ice Q, Pardorama, Hochkitzbühel, Schneekarhütte, Rifugio Comici. Saisonzeiten bitte jedes Jahr erneuern.
+
+**PDF:** `plan-pdf.js` zeichnet Karte und Schritte auf A4-Seiten, ohne Netz und ohne fremde Bibliothek.
 
 ## Aufnahme
 
