@@ -131,6 +131,12 @@ function drawLawSlots() { for (const [id, s] of Object.entries(lawSlots)) { cons
 function lawForRoute(r) { const k = lawKind(area, r); return k ? lawSlot('lawRoute', r.ll, { route: r, onlyHigh: k === 'high' }) : ''; }
 function lawForList(c) { const k = lawKind(); return k ? lawSlot('lawList', [c], { onlyHigh: k === 'high' }) : ''; }
 
+/* Lawinenlage fürs PDF: mit Datum, weil das Blatt länger lebt als der Bericht */
+function lawPdf(r) {
+  const l = lawAt(r.ll), adv = lawAdvice(l, r), day = `${fmtDate(Date.now())}, ${clockTime(Date.now())}`;
+  return [adv, [`${day}: ${l.lv ? t('lawTitle', { n: l.lv, w: t('lawName' + l.lv) }) : t('lawNone')}`, (adv === 'stop' ? t('lawDont') + ' ' : '') + lawText(l, r), t('planAval')]];
+}
+
 /* Vor dem Start einer Aufnahme: true, wenn es losgehen darf */
 async function lawGate(r) {
   const k = lawKind(area, r), pts = r ? r.ll : me ? [me] : null;

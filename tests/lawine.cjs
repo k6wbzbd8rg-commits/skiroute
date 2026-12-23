@@ -53,6 +53,8 @@ const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-1.j
     }
     if (lv === 4) {
       await openTour(page, false); await page.evaluate(() => setSheet(2)); await page.clock.runFor(1000); await shot(page, 'stufe4');
+      const pdf = await page.evaluate(async () => { const seen = [], f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (s, ...a) { seen.push(s); return f.call(this, s, ...a); }; const old = window.saveFile; window.saveFile = async () => {}; try { await planPdf(selected); } finally { CanvasRenderingContext2D.prototype.fillText = f; window.saveFile = old; } return seen.join(' '); });
+      check('PDF einer Skitour nennt Stufe und Abraten', pdf.includes('4 von 5') && pdf.includes('rät von einer Tour ab'));
       await page.click('#dNav'); await page.click('#rStart'); await page.waitForSelector('#lawBack'); await shot(page, 'start4');
       check('Stufe 4: Start fragt nach', await page.evaluate(() => !rec)); await page.click('#lawBack'); check('Nicht starten hält an', await page.evaluate(() => !rec && $('dlg').hidden));
       await page.click('#rStart'); await page.click('#lawGo'); check('Bewusst trotzdem starten geht', await page.waitForFunction(() => rec).then(() => true));
