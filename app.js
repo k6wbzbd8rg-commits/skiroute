@@ -57,6 +57,7 @@ const AREAS = {
 const KIND = { w: 'wandern', s: 'skitour', n: 'schneeschuh', p: 'ski' };
 const OSM_GRADE = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 3, demanding_alpine_hiking: 4, difficult_alpine_hiking: 4, novice: 1, easy: 1, intermediate: 2, advanced: 3, expert: 4, freeride: 4, extreme: 4 };
 const GRADE_COL = ['', '#16a34a', '#2563eb', '#dc2626', '#111827'];
+const PISTE_COL = ['', '#2563eb', '#dc2626', '#111827', '#f59e0b']; // blau, rot, schwarz, Freeride/Experten
 
 /* ---------- Profil, Können und Tempo ---------- */
 const DEFAULT_PROFILE = { name: '', area: 'skitour', levels: { skitour: 1, ski: 2, wandern: 2, schneeschuh: 1, trail: 2, klettern: 1 }, pace: {}, progress: {}, onboarded: false, founder: null };
@@ -72,6 +73,7 @@ const decLine = (p) => { const out = []; let x = 0, y = 0; for (let i = 0; i < p
 const decAlt = (a) => { const out = []; let v = 0; for (const d of a) { v += d; out.push(v); } return out; };
 const ROUTES = new Map(), LIFTS = new Map();
 let PLACES = null;
+const placesReady = fetch('data/places.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((p) => { PLACES = p; });
 const CHUNKS = {};
 function gainOf(a) { let up = 0, ref = a[0]; for (const v of a) { if (v - ref >= 3) { up += v - ref; ref = v; } else if (ref - v >= 3) ref = v; } return Math.round(up); }
 function decodeChunk(d) {
@@ -85,7 +87,7 @@ function decodeChunk(d) {
     analyse(rt);
     ROUTES.set(r.i, rt);
   }
-  for (const l of d.l || []) if (!LIFTS.has(l.i)) LIFTS.set(l.i, { id: l.i, name: l.n || null, type: l.ty, ll: decLine(l.p), b: l.b });
+  for (const l of d.l || []) if (!LIFTS.has(l.i)) LIFTS.set(l.i, { id: l.i, name: l.n || null, type: l.ty, ll: decLine(l.p), alts: l.a, b: l.b });
 }
 function loadChunk(key) {
   if (!CHUNKS[key]) CHUNKS[key] = getJSON(key === 'long' ? 'data/long.json' : `data/c_${key}.json`).then((d) => { if (d) decodeChunk(d); return true; });
@@ -126,6 +128,7 @@ function analyse(r) {
 
 /* Gehzeit nach DAV-Faustregel, angepasst an das eigene Tempo */
 function expectedH(r, a = area, personal = true) {
+  if (r.planH) return personal || a === 'ski' ? r.planH : r.planH * (profile.pace[a] || 1); // vom Planer berechnet
   const km = r.len / 1000, up = r.gain, down = r.loop ? r.gain : Math.max(0, up * 0.3);
   let h;
   if (a === 'skitour') { const v = up / 400, hz = km / 4.5; h = Math.max(v, hz) + Math.min(v, hz) / 2 + (r.loop ? up / 2500 : 0); }
@@ -228,7 +231,7 @@ function addLayers() {
   map.addLayer({ id: 'routes-hit', type: 'line', source: 'routes', paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 16 } });
   map.addSource('sel', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'sel-case', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } });
-  map.addLayer({ id: 'sel', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff5a1f', 'line-width': 5 } });
+  map.addLayer({ id: 'sel', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'col'], '#ff5a1f'], 'line-width': ['case', ['==', ['get', 'k'], 'lift'], 3, 5] } });
   map.addSource('track', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'track', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2563eb', 'line-width': 4 } });
   map.addSource('hz', { type: 'geojson', data: fc([]) });
@@ -270,8 +273,8 @@ async function refreshRoutes() {
     if (!A.kinds.includes(r.kind) || r.b[2] < w || r.b[0] > e || r.b[3] < s || r.b[1] > n) continue;
     const fit = fitOf(r);
     const dim = showAll ? false : fit === 'hard';
-    feats.push(lineF(r.ll, { id: r.id, col: area === 'ski' ? GRADE_COL[r.grade] : (fit === 'hard' ? '#6b7280' : GRADE_COL[r.grade]), dim }));
-    for (const x of r.extra) feats.push(lineF(x, { id: r.id, col: GRADE_COL[r.grade], dim }));
+    feats.push(lineF(r.ll, { id: r.id, col: area === 'ski' ? PISTE_COL[r.grade] : (fit === 'hard' ? '#6b7280' : GRADE_COL[r.grade]), dim }));
+    for (const x of r.extra) feats.push(lineF(x, { id: r.id, col: (area === 'ski' ? PISTE_COL : GRADE_COL)[r.grade], dim }));
     list.push(r);
   }
   map.getSource('routes').setData(fc(feats));
@@ -328,7 +331,7 @@ function setSheet(s) { sheet.dataset.s = String(s); }
 })();
 function sheetPad() { return innerWidth >= 900 ? { top: 130, bottom: 40, left: 440, right: 70 } : { top: 140, bottom: sheet.getBoundingClientRect().height + 20, left: 30, right: 70 }; }
 
-function gradeBadge(r) { return `<span class="grade g${r.grade}" title="${esc(t('grade' + r.grade))}">${r.grade}</span>`; }
+function gradeBadge(r) { return `<span class="grade ${r.kind === 'p' ? 'p' : 'g'}${r.grade}" title="${esc(t('grade' + r.grade))}">${r.grade}</span>`; }
 function fitTag(r) { const f = fitOf(r); return `<span class="tag ${f}">${t('fit_' + f)}</span>`; }
 const title = (r) => r.name || r.ref || (r.from && r.to ? `${r.from} – ${r.to}` : t('unnamed'));
 
@@ -340,7 +343,8 @@ function renderSheet() {
   const z = mapReady ? map.getZoom() : 0;
   if (z < 8 || !lastList.length) {
     body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2><p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>
-      <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div></div>`;
+      <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${planTeaser()}</div>`;
+    bindTeaser();
     $('sLoc').onclick = () => locate(true); $('sSearch').onclick = () => { $('q').focus(); };
     return;
   }
@@ -354,15 +358,17 @@ function renderSheet() {
   const head = focus ? t('toursAround', { n: fmtN(list.length), p: esc(focus.name) }) : t('toursHere', { n: fmtN(list.length) });
   body.innerHTML = `<div class="stack">
     <div class="row between"><h2>${head}</h2></div>
+    ${planTeaser()}
     <p class="hint">${t('forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
     <div class="list">${shown.map(({ r, d }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
     <p class="hint">${t('dataNote')}</p></div>`;
+  bindTeaser();
   body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
   body.querySelectorAll('.ritem').forEach((b) => (b.onclick = () => openRoute(b.dataset.id)));
 }
 
-function setSel(r) { if (mapReady) map.getSource('sel').setData(fc(r ? [lineF(r.ll), ...r.extra.map((x) => lineF(x))] : [])); }
+function setSel(r) { planMarks(r); if (mapReady) map.getSource('sel').setData(fc(r ? r.steps ? planLines(r) : [lineF(r.ll), ...r.extra.map((x) => lineF(x))] : [])); }
 function fitRoute(r, opts = {}) {
   const b = new maplibregl.LngLatBounds(); r.ll.forEach((p) => b.extend(p));
   map.fitBounds(b, { padding: sheetPad(), maxZoom: 14, duration: 800, ...opts });
@@ -373,6 +379,7 @@ function openRoute(id) {
   renderDetail(); fitRoute(r);
 }
 function renderDetail() {
+  if (selected.plan) return renderPlan();
   const r = selected, body = $('sheetBody');
   const exp = expectedH(r), base = expectedH(r, area, false);
   body.innerHTML = `<div class="stack">
@@ -444,7 +451,7 @@ function localResults(q) {
   return res;
 }
 let lastGeo = [];
-async function geocode(q) {
+async function geocode(q, quiet) {
   const my = ++qSeq;
   try {
     const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=${lang}&viewbox=4.9,48.6,17.1,43.4&bounded=1&q=${encodeURIComponent(q)}`;
@@ -453,7 +460,7 @@ async function geocode(q) {
     const js = await r.json();
     lastGeo = js.map((p) => ({ type: 'place', c: [Number(p.lon), Number(p.lat)], name: p.name || p.display_name.split(',')[0], sub: p.display_name.split(',').slice(1, 3).join(',').trim() }));
   } catch { lastGeo = []; }
-  if (my === qSeq && $('q').value.trim() === q) showResults(q, localResults(q), false);
+  if (!quiet && my === qSeq && $('q').value.trim() === q) showResults(q, localResults(q), false);
 }
 function showResults(q, local, pending) {
   const all = [...lastGeo.filter((g) => !local.some((l) => norm(l.name) === norm(g.name))), ...local];
@@ -528,7 +535,7 @@ function renderRec() {
       <p class="hint">${t('recNote')}</p></div>`;
     $('recArea').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; area = b.dataset.a; profile.area = area; saveProfile(); renderAreas(); renderRec(); refreshRoutes(); };
     $('rStart').onclick = () => startRec(false);
-    if (r) { $('rSim').onclick = () => startRec(true); $('rNoRoute').onclick = () => { navRoute = null; setSel(null); renderRec(); }; setSel(r); fitRoute(r); }
+    if (r) { $('rSim').onclick = () => startRec(true); $('rNoRoute').onclick = () => { navRoute = null; selected = null; setSel(null); renderRec(); }; setSel(r); fitRoute(r); }
     return;
   }
   const ski = rec.area === 'ski';
@@ -565,15 +572,16 @@ async function startRec(simulated) {
 }
 function startSim() { // simulierte Bewegung entlang der Route, zum Ausprobieren zu Hause
   const r = rec.route, d = r.dist; let s = 0, tSim = 0; const t0 = Date.now();
-  const v = (a) => (rec.area === 'ski' ? 9 : rec.area === 'trail' ? 2.6 : 1.1); // m/s
+  const v = () => (r.planH ? r.len / (r.planH * 3600) : rec.area === 'ski' ? 9 : rec.area === 'trail' ? 2.6 : 1.1); // m/s, geplante Runden im Plantempo
+  const fast = r.planH ? 60 : 12; // so viel schneller als in echt
   simTimer = setInterval(() => {
-    const step = 2; tSim += step; s += v() * step * (0.85 + Math.random() * 0.3) * 12; // 12-fach schneller
+    const step = 2; tSim += step; s += v() * step * (0.85 + Math.random() * 0.3) * fast;
     if (s >= d.at(-1)) { s = d.at(-1); clearInterval(simTimer); simTimer = null; }
     let i = 1; while (i < d.length - 1 && d[i] < s) i++;
     const f = (s - d[i - 1]) / Math.max(1, d[i] - d[i - 1]), a = r.ll[i - 1], b = r.ll[i];
     const lon = a[0] + (b[0] - a[0]) * f + (Math.random() - 0.5) * 8 / 76000, lat = a[1] + (b[1] - a[1]) * f + (Math.random() - 0.5) * 8 / 111000;
     const alt = r.alts[i - 1] + (r.alts[i] - r.alts[i - 1]) * f;
-    onPos({ coords: { longitude: lon, latitude: lat, accuracy: 4 + Math.random() * 5, altitude: alt, altitudeAccuracy: 8 }, timestamp: t0 + tSim * 12 * 1000 }, alt);
+    onPos({ coords: { longitude: lon, latitude: lat, accuracy: 4 + Math.random() * 5, altitude: alt, altitudeAccuracy: 8 }, timestamp: t0 + tSim * fast * 1000 }, alt);
     if (!simTimer) setTimeout(() => toast(t('simDone')), 300);
   }, 120);
 }
@@ -634,8 +642,15 @@ function phaseStep(alt, ts) {
   }
 }
 function navStep(pos, acc) {
-  const r = rec.route, n = nearestOnLine(pos, r.ll), d = r.dist;
+  const r = rec.route, d = r.dist;
+  // Runden kreuzen sich selbst: zuerst nahe der letzten Stelle suchen, erst dann auf der ganzen Route
+  const from = Math.max(0, (rec.along || 0) - 400), to = (rec.along || 0) + 1200;
+  let i0 = 0; while (i0 < d.length - 2 && d[i0 + 1] < from) i0++;
+  let i1 = i0 + 1; while (i1 < d.length - 1 && d[i1] < to) i1++;
+  let n = nearestOnLine(pos, r.ll.slice(i0, i1 + 1)); n.i += i0;
+  if (n.d > Math.max(150, acc * 3)) { const g = nearestOnLine(pos, r.ll); if (g.d < n.d * 0.5) n = g; }
   const along = d[n.i - 1] + (d[n.i] - d[n.i - 1]) * n.t;
+  rec.along = along;
   rec.maxIdx = Math.max(rec.maxIdx, along);
   rec.remain = Math.max(0, d.at(-1) - along);
   const thr = Math.max(40, acc * 1.5);
@@ -644,7 +659,7 @@ function navStep(pos, acc) {
     if (!rec.offSince) rec.offSince = Date.now();
     ban.hidden = false; ban.className = 'banner off'; ban.textContent = t('offRoute', { d: fmtDist(n.d) });
     if (!rec.offWarned) { rec.offWarned = true; navigator.vibrate && navigator.vibrate([200, 100, 200]); }
-  } else { rec.offSince = null; rec.offWarned = false; ban.hidden = false; ban.className = 'banner'; ban.textContent = t('onRoute', { d: fmtDist(rec.remain) }); }
+  } else { rec.offSince = null; rec.offWarned = false; ban.hidden = false; ban.className = 'banner'; ban.textContent = r.steps ? stepNow(r, along) : t('onRoute', { d: fmtDist(rec.remain) }); }
 }
 function updateRecView() {
   if (!rec || mode !== 'rec') return;
@@ -833,6 +848,7 @@ function setLang(l) {
 /* ---------- Start ---------- */
 setLang(lang);
 initMap();
-getJSON('data/places.json').then((p) => { PLACES = p; refreshRoutes(); });
+placesReady.then(() => refreshRoutes());
+
 if (!profile.onboarded) onboarding(0);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
