@@ -7,9 +7,27 @@ const Track = (() => {
   const RADIUS = 50, MERGE_M = 100, MERGE_MS = 120000; // GPS wackelt, kurze Ausreißer trennen eine Pause nicht
   const PHASE = 30;        // Höhenunterschied, ab dem ein Richtungswechsel zählt
   const EDGE = 8;          // so nah am höchsten oder tiefsten Punkt gilt Stehen als davor oder danach
+  const VMAX = 45;         // m/s, mehr ist auf der Piste ein Messfehler
   const LIFT_RATE = 1000;  // Höhenmeter pro Stunde, darüber ist es ein Lift
 
   const dist = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (a[1] - b[1]) * 110540);
+
+  /* Tempo in m/s an jedem Punkt. Das Handy misst es oft selbst (p.v), sonst aus den Abständen.
+     Einzelne GPS-Sprünge fallen heraus: Median über ein paar Sekunden, und nie viel schneller als die Strecke davor bis danach. */
+  function speeds(pts) {
+    const n = pts.length, raw = pts.map((p, i) => {
+      if (Number.isFinite(p.v) && p.v >= 0) return p.v;
+      const q = pts[i - 1] || pts[1]; return q ? dist(p.c, q.c) / Math.max(0.5, Math.abs(p.t - q.t) / 1000) : 0;
+    });
+    return raw.map((v, i) => {
+      let a = i, b = i;
+      while (a > 0 && i - a < 2 && pts[i].t - pts[a - 1].t <= (i - a ? 6000 : 15000)) a--;
+      while (b < n - 1 && b - i < 2 && pts[b + 1].t - pts[i].t <= (b - i ? 6000 : 15000)) b++;
+      if (a === b) return Number.isFinite(pts[i].v) ? v : 0; // allein zwischen zwei Lücken: ohne eigene Messung unbekannt
+      const w = raw.slice(a, b + 1).sort((x, y) => x - y), med = w[(w.length - 1) >> 1];
+      return Math.min(med, dist(pts[a].c, pts[b].c) / ((pts[b].t - pts[a].t) / 1000) * 1.3 + 2, VMAX);
+    });
+  }
 
   /* Stellen, an denen jemand geblieben ist. Fehlen Punkte (Handy gesperrt, kein Empfang in der Hütte),
      zählt es auch, wenn es am selben Ort weitergeht. */
@@ -53,7 +71,7 @@ const Track = (() => {
      opt.onLift(c): liegt der Ort mitten auf einer Liftstrecke? */
   function analyse(pts, opt = {}) {
     const st = stays(pts, opt.slow ? 15 : 30), long = st.filter((s) => s.t1 - s.t0 >= PAUSE);
-    const ph = phases(pts);
+    const ph = phases(pts), sp = speeds(pts);
     for (const s of long) { // Lift steht: gehört zur Liftfahrt
       const up = ph.find((p) => p.dir > 0 && s.i > p.i && s.j < p.j), a = pts[s.i].a;
       s.halt = !!(up && a !== null && a > pts[up.i].a + 20 && a < pts[up.j].a - 20 && opt.onLift && opt.onLift(pts[s.i].c));
@@ -67,6 +85,8 @@ const Track = (() => {
       const A = pts[p.i], B = pts[p.j]; let i0 = p.i, i1 = p.j;
       for (let i = p.i; i <= p.j; i++) if (pts[i].a !== null && Math.abs(pts[i].a - A.a) <= EDGE) i0 = i;
       for (let i = p.j; i >= p.i; i--) if (pts[i].a !== null && Math.abs(pts[i].a - B.a) <= EDGE) i1 = i;
+      // Talstation liegt oft etwas höher als das Pistenende: eine Pause dort kommt vor dem Lift
+      if (p.dir > 0) for (const s of pauses) if (s.i > i0 && s.j < i1 && pts[s.i].a !== null && pts[s.i].a - A.a < PHASE) i0 = s.j;
       // Stehen am Anfang und Ende gehört nicht zur Fahrt
       const pre = st.filter((s) => !s.halt && s.i <= i0 && s.j > p.i && s.j < i1).at(-1), post = st.find((s) => !s.halt && s.j >= i1 && s.i < p.j && s.i > i0);
       const hm = Math.round(Math.abs(B.a - A.a)), halts = long.filter((s) => s.halt);
@@ -76,13 +96,12 @@ const Track = (() => {
       const i = lift ? i0 : pre ? pre.j : p.i, j = lift ? i1 : post ? post.i : p.j, t0 = pts[i].t, t1 = pts[j].t;
       const stop = within(pauses, t0, t1), gap = within(gaps, t0, t1), k = p.dir < 0 ? 'run' : lift ? 'lift' : 'climb';
       const ms = Math.max(0, t1 - t0 - stop - (k === 'run' ? gap : 0));
-      let m = 0, vmax = 0;
+      let m = 0, vmax = 0, tv = t0;
       for (let q = i + 1; q <= j; q++) {
         if (pauses.some((s) => q > s.i && q <= s.j)) continue;
-        const d = dist(pts[q - 1].c, pts[q].c), v = d / Math.max(0.001, (pts[q].t - pts[q - 1].t) / 1000);
-        m += d; if (v < 40) vmax = Math.max(vmax, v);
+        m += dist(pts[q - 1].c, pts[q].c); if (sp[q] > vmax) { vmax = sp[q]; tv = pts[q].t; }
       }
-      legs.push({ k, t0, t1, ms, hm, m: Math.round(m), vmax, i, j, ...(p.open && { open: true }) });
+      legs.push({ k, t0, t1, ms, hm, m: Math.round(m), vmax, tv, i, j, ...(p.open && { open: true }) });
     }
     const rest = pauses.map((s) => {
       const next = legs.find((l) => l.k === 'lift' && l.t0 >= s.t1 - 1000 && l.t0 - s.t1 < 90000);
@@ -90,11 +109,13 @@ const Track = (() => {
     });
     let still = 0; // Strecke, die nur durch wackelndes GPS im Stehen entstanden ist
     for (const s of pauses) for (let q = s.i + 1; q <= s.j; q++) still += dist(pts[q - 1].c, pts[q].c);
+    let vmax = 0, peak = 0; // Höchsttempo der ganzen Aufnahme, ohne Lift und Pausen
+    sp.forEach((v, i) => { if (v > vmax && !pauses.some((s) => i >= s.i && i <= s.j) && !legs.some((l) => l.k === 'lift' && i >= l.i && i <= l.j)) { vmax = v; peak = i; } });
     const segs = [...legs, ...rest, ...gaps.map((g) => ({ k: 'gap', ...g, ms: g.t1 - g.t0 }))].sort((a, b) => a.t0 - b.t0);
     const sum = (k) => segs.reduce((n, s) => n + (s.k === k ? s.ms : 0), 0);
     const tail = rest.at(-1);
-    return { segs, still, pauseMs: sum('pause'), runMs: sum('run'), liftMs: sum('lift'), now: tail && tail.j === pts.length - 1 ? tail : null };
+    return { segs, sp, vmax, peak, still, pauseMs: sum('pause'), runMs: sum('run'), liftMs: sum('lift'), now: tail && tail.j === pts.length - 1 ? tail : null };
   }
-  return { analyse, PAUSE };
+  return { analyse, speeds, PAUSE };
 })();
 if (typeof module !== 'undefined') module.exports = Track;

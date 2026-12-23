@@ -31,6 +31,8 @@ A = run([LIFT, [20, 60, 0], [120, 1000, -250], [240, 5, 0], [120, 1000, -250]]);
 check('4 min stehen ist noch keine Pause', !of(A, 'pause').length);
 A = run([LIFT, [20, 60, 0], RUN, [480, 20, 0], LIFT]);
 check('8 min Anstehen am Lift', of(A, 'pause').length === 1 && of(A, 'pause')[0].queue && near(min(A.runMs), 4, 0.7) && of(A, 'lift').every((l) => near(min(l.ms), 7, 0.7)), `bergab ${min(A.runMs).toFixed(1)}, Lift ${of(A, 'lift').map((l) => min(l.ms).toFixed(1))}`);
+A = run([LIFT, [20, 60, 0], RUN, [60, 60, 18], [480, 5, 0], LIFT]);
+check('Pause an höher gelegener Talstation kommt vor dem Lift', of(A, 'pause')[0].queue && A.segs.at(-1).k === 'lift' && A.segs.at(-1).t0 >= of(A, 'pause')[0].t1);
 A = run([LIFT, [15, 40, 0], [2700, 5, 0, { gap: true }], [15, 40, 0], RUN]);
 check('45 min in der Hütte ohne Empfang', near(min(A.pauseMs), 45, 1.5) && near(min(A.runMs), 4, 0.8), min(A.pauseMs).toFixed(1));
 A = run([LIFT, [15, 40, 0], [2700, 5, 0, { noise: 45 }], [15, 40, 0], RUN]);
@@ -52,6 +54,18 @@ A = run([LIFT, [20, 60, 0], RUN, [420, 5, 0]]);
 check('Laufende Pause wird gemeldet', A.now && near(min(A.now.ms), 7, 0.7));
 A = run([LIFT, [20, 60, 0], RUN, [420, 5, 0], [20, 200, -20]]);
 check('Nach dem Losfahren keine laufende Pause mehr', !A.now);
+/* Tempo */
+const kmh = (v) => v * 3.6, smooth = { noise: 3 }, fast = () => day([[60, 600, -120, smooth], [30, 660, -150, smooth], [60, 600, -120, smooth]]);
+A = Track.analyse(fast()); check('Höchsttempo 79 km/h', near(kmh(A.vmax), 79, 6), kmh(A.vmax).toFixed(1));
+for (const [name, k] of [['ein Ausreißer', 1], ['zwei Ausreißer', 2]]) {
+  const p = day([[180, 1800, -400, smooth]]); for (let i = 0; i < k; i++) p[90 + i].c[0] += 0.0006;
+  A = Track.analyse(p); check(`36 km/h bleibt 36 km/h, ${name}`, kmh(A.vmax) < 48, kmh(A.vmax).toFixed(1));
+}
+const off = day([[180, 1800, -400, smooth]]); off.slice(90).forEach((p) => (p.c[0] += 0.0012)); // GPS springt 90 m und bleibt dort
+A = Track.analyse(off); check('Versatz ergibt kein falsches Höchsttempo', kmh(A.vmax) < 48, kmh(A.vmax).toFixed(1));
+const dop = fast().map((p, i) => ({ ...p, v: i >= 60 && i < 90 ? 22.9 : 10 })); A = Track.analyse(dop);
+check('Tempo vom Handy wird übernommen', near(kmh(A.vmax), 82.4, 0.2) && A.peak >= 59 && A.peak < 91, kmh(A.vmax).toFixed(1));
+A = run([LIFT, [20, 60, 0], RUN]); const lf = of(A, 'lift')[0]; check('Lift-Tempo', near(kmh(lf.m / lf.ms * 1000), 12.9, 6), kmh(lf.m / lf.ms * 1000).toFixed(1));
 const big = day(Array.from({ length: 30 }, () => [LIFT, [30, 60, 0], RUN, [270, 10, 0]]).flat()), t0 = Date.now(); Track.analyse(big);
 check('Ganzer Skitag schnell genug', Date.now() - t0 < 400, `${big.length} Punkte, ${Date.now() - t0} ms`);
 check('Leere Aufnahme', Track.analyse([]).segs.length === 0);

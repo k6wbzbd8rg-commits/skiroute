@@ -210,6 +210,7 @@ async function initMap() {
   map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: { compact: true }, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
   map.on('load', () => { addLayers(); mapReady = true; applyLayers(); refreshRoutes(); offerDraft(); });
   map.on('moveend', () => { store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); });
+  map.on('click', (e) => { if (replay) replay.tap(e.lngLat.toArray()); });
   map.on('click', 'routes-hit', (e) => { const f = e.features[0]; if (f && mode === 'map') openRoute(f.properties.id); });
   map.on('mouseenter', 'routes-hit', () => (map.getCanvas().style.cursor = 'pointer'));
   map.on('mouseleave', 'routes-hit', () => (map.getCanvas().style.cursor = ''));
@@ -235,6 +236,9 @@ function addLayers() {
   map.addLayer({ id: 'sel', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'col'], '#ff5a1f'], 'line-width': ['case', ['==', ['get', 'k'], 'lift'], 3, 5] } });
   map.addSource('track', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'track', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2563eb', 'line-width': 4 } });
+  map.addSource('speed', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'speed-case', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } });
+  map.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': 5 } });
   map.addSource('hz', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'hz', type: 'circle', source: 'hz', paint: { 'circle-radius': 9, 'circle-color': '#dc2626', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
   drawHazards();
@@ -300,6 +304,7 @@ function renderTabs() {
 }
 let tabNow = 'map';
 function showTab(k) {
+  if (replay) endReplay();
   tabNow = k; renderTabs();
   $('pLog').hidden = k !== 'log'; $('pSafe').hidden = k !== 'safe'; $('pProfile').hidden = k !== 'profile';
   const onMap = k === 'map' || k === 'rec';
@@ -520,7 +525,7 @@ $('bLayers').onclick = () => {
 /* ---------- Aufnahme mit echtem GPS (oder Simulation) ---------- */
 let navRoute = null, rec = null, watchId = null, wakeLock = null, simTimer = null;
 function newRec(simulated) {
-  return { area, route: navRoute, sim: simulated, t0: Date.now(), pts: [], dist: 0, up: 0, down: 0, ref: null, vmax: 0, lastT: null, kf: null,
+  return { area, route: navRoute, sim: simulated, t0: Date.now(), pts: [], dist: 0, up: 0, down: 0, ref: null, lastT: null, kf: null,
     seen: null, offSince: null, maxIdx: 0, dropped: 0, lastHz: null, done: false };
 }
 function renderRec() {
@@ -541,24 +546,14 @@ function renderRec() {
     if (r) { $('rSim').onclick = () => startRec(true); $('rNoRoute').onclick = () => { navRoute = null; selected = null; setSel(null); renderRec(); }; setSel(r); fitRoute(r); }
     return;
   }
-  const ski = rec.area === 'ski';
+  const ski = rec.area === 'ski', tile = (id, k, c = '') => `<div class="stat"><b id="${id}" class="${c}">–</b><span>${t(k)}</span></div>`;
   body.innerHTML = `<div class="stack">
     <div class="row between"><h3>${t('area_' + rec.area)}${rec.route ? ' · ' + esc(title(rec.route)) : ''}</h3><span class="tag" id="gpsTag">GPS</span></div>
     <div class="card small" id="pauseNow" hidden></div>
-    <div class="stats big">
-      <div class="stat"><b id="vT">0 min</b><span>${t('duration')}</span></div>
-      <div class="stat"><b id="vD">0 m</b><span>${t('distance')}</span></div>
-      <div class="stat"><b id="vA">–</b><span>${t('altitude')}</span></div>
-    </div>
-    <div class="stats">
-      <div class="stat"><b class="upc" id="vU">0 m</b><span>${t('ascent')}</span></div>
-      <div class="stat"><b class="dnc" id="vDn">0 m</b><span>${t('descent')}</span></div>
-      <div class="stat"><b id="vS">0</b><span>${t('speedKmh')}</span></div>
-      ${ski ? `<div class="stat"><b id="vRuns">0</b><span>${t('runs')}</span></div><div class="stat"><b id="vLifts">0</b><span>${t('lifts')}</span></div>` : ''}
-      <div class="stat"><b id="vPause">0 min</b><span>${t('planPause')}</span></div>
-      <div class="stat"><b id="vMax">0</b><span>${t('topSpeed')}</span></div>
-      ${rec.route ? `<div class="stat"><b id="vRem">–</b><span>${t('toGoal')}</span></div><div class="stat"><b id="vEta">–</b><span>${t('planVsYou')}</span></div>` : ''}
-    </div>
+    <div class="stats big">${tile('vS', 'speedKmh')}${tile('vT', 'duration')}${tile('vA', 'altitude')}</div>
+    <div class="stats">${tile('vMax', 'topSpeed')}${ski ? tile('vRuns', 'runs') : tile('vD', 'distance')}${tile('vPause', 'planPause')}${rec.route ? tile('vRem', 'toGoal') + tile('vEta', 'planVsYou') : ''}</div>
+    <details class="more"><summary>${t('allNumbers')}</summary><div class="stats">${ski ? tile('vD', 'distance') : ''}${tile('vU', 'ascent', 'upc')}${tile('vDn', 'descent', 'dnc')}
+      ${ski ? tile('vLifts', 'lifts') + tile('vAvg', 'avgRun') + tile('vLiftV', 'avgLift') + tile('vRunT', 'timeRuns') + tile('vLiftT', 'timeLifts') : tile('vAvg', 'avgSpeed')}</div></details>
     <div class="row"><button class="btn red" id="rStop" style="flex:1">■ ${t('stopSave')}</button><button class="btn alt" id="rHz">⚠ ${t('reportHazard')}</button></div>
     <p class="hint">${rec.sim ? t('simRunning') : t('screenOn')}</p></div>`;
   $('rStop').onclick = stopRec; $('rHz').onclick = reportHazard;
@@ -569,7 +564,8 @@ let savedAt = 0;
 function saveDraft(force) {
   if (!rec || rec.sim || !rec.pts.length || (!force && Date.now() - savedAt < 15000)) return;
   savedAt = Date.now();
-  const last = rec.pts.length - 1, pts = rec.pts.filter((p, i) => i === 0 || i === last || i % 3 === 0); // jeder dritte Punkt reicht zum Wiederherstellen
+  const last = rec.pts.length - 1, peak = live?.rec === rec ? live.peak : 0;
+  const pts = rec.pts.filter((p, i) => i === 0 || i === last || i % 3 === 0 || Math.abs(i - peak) <= 2); // jeder dritte Punkt reicht zum Wiederherstellen, das Höchsttempo bleibt genau
   store.set('sr.rec', { ...rec, route: null, pts });
 }
 function clearDraft() { store.del('sr.rec'); store.del('sr.recRoute'); }
@@ -597,7 +593,7 @@ async function startRec(simulated, resumed) {
   document.body.classList.add('recording');
   map.getSource('track').setData(fc(rec.pts.length > 1 ? [lineF(rec.pts.map((q) => q.c))] : []));
   if (rec.route) setSel(rec.route);
-  renderRec(); setSheet(1);
+  renderRec(); setSheet(1); $('sheetBody').scrollTop = 0;
   await keepAwake();
   if (!rec) return;
   if (simulated) startSim();
@@ -642,16 +638,15 @@ async function onPos(p, knownAlt) {
   const prev = rec.pts.at(-1);
   if (prev) {
     const dd = hav(prev.c, pos), dt = (ts - prev.t) / 1000;
+    const own = Number.isFinite(c.speed) && c.speed >= 0; rec.speed = own ? c.speed : dt > 0 ? dd / dt : 0;
     if (dd < 2 && dt < 20) return;
-    rec.dist += dd; const sp = dt > 0 ? dd / dt : 0;
-        if (sp < 40) rec.vmax = Math.max(rec.vmax, sp);
-    rec.speed = sp;
+    rec.dist += dd;
   }
   if (Number.isFinite(alt)) {
     if (rec.ref === null) rec.ref = alt;
     if (alt - rec.ref >= 4) { rec.up += alt - rec.ref; rec.ref = alt; } else if (rec.ref - alt >= 4) { rec.down += rec.ref - alt; rec.ref = alt; }
   }
-  rec.pts.push({ c: pos, t: ts, a: Number.isFinite(alt) ? Math.round(alt) : null });
+  rec.pts.push({ c: pos, t: ts, a: Number.isFinite(alt) ? Math.round(alt) : null, ...(Number.isFinite(c.speed) && c.speed >= 0 && { v: +c.speed.toFixed(2) }) }); // v: Tempo, vom Handy gemessen
   rec.alt = alt;
   saveDraft();
   showMe(pos, acc);
@@ -692,7 +687,7 @@ function namesFor(pts, lines) {
 function storedSegs(A, pts, a) {
   const pistes = a === 'ski' ? [...ROUTES.values()].filter((r) => r.kind === 'p') : [], lifts = [...LIFTS.values()];
   return A.segs.map(({ i, j, open, vmax, ...s }) => {
-    if (vmax && s.k === 'run') s.vmax = +vmax.toFixed(1);
+    if (vmax) s.vmax = +vmax.toFixed(2);
     const nm = s.k === 'run' ? namesFor(pts.slice(i, j + 1), pistes) : s.k === 'lift' ? namesFor(pts.slice(i, j + 1), lifts) : [];
     if (nm.length) s.n = nm;
     return s;
@@ -700,23 +695,39 @@ function storedSegs(A, pts, a) {
 }
 const fmtClock = (ms) => new Date(ms).toLocaleTimeString(LOCALES[li()], { hour: '2-digit', minute: '2-digit' });
 const fmtMin = (ms) => (ms < 600000 ? `${Math.floor(Math.round(ms / 1000) / 60)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')} min` : fmtDur(ms));
-/* Zahlen und Ablauf einer gespeicherten Aufnahme */
-function tourStats(x) {
-  const ski = x.area === 'ski', st = (b, k, c = '') => `<div class="stat"><b class="${c}">${b}</b><span>${t(k)}</span></div>`;
-  return `<div class="stats">${st(fmtDur(x.dur), 'duration')}${st(fmtDist(x.dist), 'distance')}${st('↑ ' + fmtN(x.up), 'ascent', 'upc')}
-    ${ski ? st(x.runs, 'runs') + st(x.lifts, 'lifts') : ''}${st(fmtN(x.vmax * 3.6) + ' km/h', 'topSpeed')}
-    ${ski && x.runMs ? st(fmtDur(x.runMs), 'timeRuns') + st(fmtDur(x.liftMs), 'timeLifts') : ''}${x.pauseMs !== undefined ? st(fmtDur(x.pauseMs), 'planPause') : ''}</div>`;
+const fmtSpeed = (v) => fmtN(v * 3.6, 1) + ' km/h';
+/* Durchschnittstempo aller Abfahrten und aller Lifte, ohne Pausen */
+function legSums(segs) {
+  const avg = (k) => { let m = 0, ms = 0; for (const s of segs) if (s.k === k) { m += s.m; ms += s.ms; } return ms ? fmtSpeed(m / ms * 1000) : '–'; };
+  return { run: avg('run'), lift: avg('lift') };
 }
+const unit = (s) => String(s).replace(/ (km\/h|km|m|min)$/, ' <small>$1</small>'); // Einheit klein, damit die Zahl auf dem Handy Platz hat
+/* Zahlen einer gespeicherten Aufnahme: das Wichtigste zuerst, alles Weitere zum Aufklappen */
+function tourStats(x) {
+  const ski = x.area === 'ski', st = (b, k, c = '') => `<div class="stat"><b class="${c}">${unit(b)}</b><span>${t(k)}</span></div>`;
+  const segs = x.segs || [], runs = segs.filter((s) => s.k === 'run'), S = legSums(segs), alts = x.pts.map((p) => p[2]).filter((a) => a !== null);
+  const pause = st(fmtDur(x.pauseMs || 0), 'planPause'), up = st('↑ ' + fmtN(x.up) + ' m', 'ascent', 'upc'), dn = st('↓ ' + fmtN(x.down) + ' m', 'descent', 'dnc'), high = alts.length ? st(fmtN(alts.reduce((a, b) => Math.max(a, b))) + ' m', 'highest') : '';
+  const first = ski ? st(fmtSpeed(x.vmax), 'topSpeed') + st(x.runs, 'runs') + st(fmtDur(x.dur), 'duration') + st(S.run, 'avgRun') + dn + pause
+    : st(fmtDur(x.dur), 'duration') + st(fmtDist(x.dist), 'distance') + up + pause;
+  const more = ski ? st(S.lift, 'avgLift') + st(x.lifts, 'lifts') + st(fmtDur(x.liftMs || 0), 'timeLifts') + st(fmtDur(x.runMs || 0), 'timeRuns') + st(fmtDist(runs.reduce((m, s) => m + s.m, 0)), 'runKm') + st(fmtDist(x.dist), 'distance')
+      + up + high + (runs.length ? st(fmtDist(runs.reduce((m, s) => Math.max(m, s.m), 0)), 'longestRun') + st(fmtMin(runs.reduce((m, s) => m + s.ms, 0) / runs.length), 'avgRunTime') : '')
+    : st(fmtSpeed(x.dist / Math.max(1, x.dur - (x.pauseMs || 0)) * 1000), 'avgSpeed') + st(fmtSpeed(x.vmax), 'topSpeed') + dn + high;
+  return `<div class="stats">${first}</div><details class="more"><summary>${t('allNumbers')}</summary><div class="stats">${more}</div></details>`;
+}
+/* Beim Wandern und Laufen zeigt der Ablauf nur Pausen, dort ist Auf und Ab kein eigener Abschnitt */
+const flowSegs = (x) => (x.segs || []).filter((s) => x.area === 'ski' || x.area === 'skitour' || s.k === 'pause');
 function tourTimeline(x) {
-  const legs = x.area === 'ski' || x.area === 'skitour', EM = { run: '⛷️', lift: '🚡', climb: '⬆️', pause: '☕', gap: '📵' };
-  const list = (x.segs || []).filter((s) => legs || s.k === 'pause'); let n = 0;
+  const EM = { run: '⛷️', lift: '🚡', climb: '⬆️', pause: '☕', gap: '📵' }, list = flowSegs(x); let n = 0;
   if (!list.length) return '';
   return `<h3>${t('dayFlow')}</h3><div class="flow">${list.map((s) => {
-    const name = s.k === 'run' ? `${t('oneRun')} ${++n}` : s.k === 'lift' ? t('oneLift') : s.k === 'climb' ? t('ascent') : s.k === 'pause' ? t(s.queue ? 'pauseLift' : 'planPause') : t('noGps');
-    const sub = [fmtClock(s.t0), s.k === 'run' ? `↓ ${fmtN(s.hm)} m` : s.hm ? `↑ ${fmtN(s.hm)} m` : '', s.k === 'run' && s.ms ? `Ø ${fmtN(s.m / s.ms * 3600)} · max ${fmtN((s.vmax || 0) * 3.6)} km/h` : ''].filter(Boolean).join(' · ');
-    return `<div class="seg-${s.k}"><i>${EM[s.k]}</i><span class="txt"><b>${name}</b>${s.n ? `<span>${esc(s.n.join(', '))}</span>` : ''}<span class="mut">${sub}</span></span><b class="ms">${fmtMin(s.ms)}</b></div>`;
+    const ride = s.k !== 'pause' && s.k !== 'gap', tag = ride ? 'button' : 'div';
+    const name = s.k === 'run' ? `${t('oneRun')} ${++n}` : s.k === 'pause' ? t(s.queue ? 'pauseLift' : 'planPause') : s.k === 'gap' ? t('noGps') : legName(s);
+    const sub = [fmtClock(s.t0), s.k === 'run' ? `↓ ${fmtN(s.hm)} m` : s.hm ? `↑ ${fmtN(s.hm)} m` : ''].filter(Boolean).join(' · ');
+    const v = ride && s.ms ? `Ø ${fmtSpeed(s.m / s.ms * 1000)}${s.k === 'run' ? ` · max ${fmtSpeed(s.vmax || 0)}` : ''}` : '';
+    return `<${tag} class="seg-${s.k}" ${ride ? `data-leg="${s.t0}"` : ''}><i>${EM[s.k]}</i><span class="txt"><b>${name}</b>${s.n ? `<span>${esc(s.n.join(', '))}</span>` : ''}<span class="mut">${sub}</span>${v ? `<span class="mut">${v}</span>` : ''}</span><b class="ms">${fmtMin(s.ms)}${ride ? ' ›' : ''}</b></${tag}>`;
   }).join('')}</div>`;
 }
+const bindFlow = (x) => $('dlgBody').querySelectorAll('[data-leg]').forEach((b) => (b.onclick = () => openReplay(x, +b.dataset.leg)));
 function navStep(pos, acc) {
   const r = rec.route, d = r.dist;
   // Runden kreuzen sich selbst: zuerst nahe der letzten Stelle suchen, erst dann auf der ganzen Route
@@ -741,13 +752,14 @@ function navStep(pos, acc) {
 const plannedMs = (r, a) => (expectedH(r, a, false) - (r.planH && r.brk ? 0.75 : 0)) * 3600000;
 function updateRecView() {
   if (!rec || mode !== 'rec') return;
-  const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+  const set = (id, v) => { const e = $(id); if (e) e.innerHTML = unit(v); };
   const el = (rec.pts.at(-1)?.t || Date.now()) - rec.t0;
   set('vT', fmtDur(rec.sim ? el : Date.now() - rec.t0)); set('vD', fmtDist(rec.dist)); set('vA', Number.isFinite(rec.alt) ? fmtN(Math.round(rec.alt)) + ' m' : '–');
   set('vU', fmtN(Math.round(rec.up)) + ' m'); set('vDn', fmtN(Math.round(rec.down)) + ' m');
-  set('vS', fmtN((rec.speed || 0) * 3.6, 1)); set('vMax', fmtN(rec.vmax * 3.6, 0) + ' km/h');
+  set('vS', fmtN((rec.speed || 0) * 3.6, 1));
   const L = liveStats(), pn = $('pauseNow');
-  set('vRuns', L.runs); set('vLifts', L.lifts); set('vPause', fmtDur(L.pauseMs));
+  set('vRuns', L.runs); set('vLifts', L.lifts); set('vPause', fmtDur(L.pauseMs)); set('vMax', fmtSpeed(L.vmax));
+  const S = legSums(L.segs); set('vAvg', rec.area === 'ski' ? S.run : fmtSpeed(Math.max(0, rec.dist - L.still) / Math.max(1, el - L.pauseMs) * 1000)); set('vLiftV', S.lift); set('vRunT', fmtDur(L.runMs)); set('vLiftT', fmtDur(L.liftMs));
   if (pn) { pn.hidden = !L.now; if (L.now) pn.textContent = '☕ ' + t('pauseNow', { t: fmtDur(L.now.ms), c: fmtClock(L.now.t0) }); }
   if (rec.route) {
     set('vRem', rec.remain !== undefined ? fmtDist(rec.remain) : '–');
@@ -763,6 +775,7 @@ async function stopRec() {
   if (simTimer) clearInterval(simTimer); simTimer = null;
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
   document.body.classList.remove('recording'); $('banner').hidden = true;
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // Rand vom Mitführen der Karte wieder wegnehmen
   const r = rec; rec = null;
   if (r.pts.length < 2) { if (!r.sim) clearDraft(); toast(t('tooShort')); renderRec(); return; }
   finishRec(r);
@@ -775,8 +788,8 @@ async function finishRec(r) {
   const last = r.pts.at(-1); if (r.seen > last.t) r.pts.push({ ...last, t: r.seen }); // bis zum Schluss am selben Ort gestanden
   const A = analyseTrack(r.pts, r.area), segs = storedSegs(A, r.pts, r.area), count = (k) => segs.filter((x) => x.k === k).length;
   const end = r.pts.at(-1).t, dur = end - r.pts[0].t;
-  const tour = { id: 't' + Date.now(), area: r.area, name: r.route ? title(r.route) : t('area_' + r.area) + ' ' + fmtDate(r.t0), date: r.t0, dur, moving: dur - A.pauseMs, pauseMs: A.pauseMs, runMs: A.runMs, liftMs: A.liftMs, segs, dist: Math.max(0, Math.round(r.dist - A.still)), up: Math.round(r.up), down: Math.round(r.down), vmax: r.vmax, runs: count('run'), lifts: count('lift'), runVert: segs.reduce((m, x) => m + (x.k === 'run' ? x.hm : 0), 0), sim: r.sim,
-    route: r.route ? { id: r.route.id, grade: r.route.grade } : null, pts: decimate(r.pts) };
+  const tour = { id: 't' + Date.now(), area: r.area, name: r.route ? title(r.route) : t('area_' + r.area) + ' ' + fmtDate(r.t0), date: r.t0, dur, moving: dur - A.pauseMs, pauseMs: A.pauseMs, runMs: A.runMs, liftMs: A.liftMs, segs, dist: Math.max(0, Math.round(r.dist - A.still)), up: Math.round(r.up), down: Math.round(r.down), vmax: A.vmax, runs: count('run'), lifts: count('lift'), runVert: segs.reduce((m, x) => m + (x.k === 'run' ? x.hm : 0), 0), sim: r.sim,
+    route: r.route ? { id: r.route.id, grade: r.route.grade } : null, pts: decimate(r.pts, A.sp, segs.map((q) => q.tv)) };
   let msg = '';
   if (r.route) {
     const frac = r.maxIdx / r.route.dist.at(-1);
@@ -794,18 +807,22 @@ async function finishRec(r) {
     ${msg ? `<div class="card">${msg}</div>` : ''}
     ${tourTimeline(tour)}
     ${r.sim ? `<p class="hint">${t('simSavedNote')}</p>` : ''}
+    <button class="btn alt wide" id="dMap">${t('tourOnMap')}</button>
     <button class="btn wide" id="dOk">${t('toLogbook')}</button>`);
   $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); showTab('log'); };
+  $('dMap').onclick = () => openReplay(tour); bindFlow(tour);
 }
 /* Speicher voll: Linien der ältesten Touren gröber machen, damit die neue Tour sicher ankommt. Zahlen bleiben gleich. */
 function saveTours(tours) {
   while (!store.set('sr.tours', tours)) {
     const old = tours.findLast((x, i) => i > 0 && x.pts.length > 100); if (!old) return false;
-    old.pts = old.pts.filter((_, i) => i % 2 === 0 || i === old.pts.length - 1);
+    const keep = new Set((old.segs || []).map((q) => q.tv)); // schnellste Stellen behalten
+    old.pts = old.pts.filter((p, i) => i % 2 === 0 || i === old.pts.length - 1 || keep.has(p[3]));
   }
   return true;
 }
-function decimate(pts) { const out = []; let last = null; for (const p of pts) { if (!last || hav(last.c, p.c) > 15) { out.push([+p.c[0].toFixed(5), +p.c[1].toFixed(5), p.a, p.t]); last = p; } } return out; }
+/* Punkte zum Speichern: [lon, lat, Höhe, Zeit, km/h]. Die schnellste Stelle jedes Abschnitts bleibt immer dabei. */
+function decimate(pts, sp, keep) { const out = [], K = new Set(keep); let last = null; pts.forEach((p, i) => { if (!last || K.has(p.t) || hav(last.c, p.c) > 15) { out.push([+p.c[0].toFixed(5), +p.c[1].toFixed(5), p.a, p.t, +(sp[i] * 3.6).toFixed(1)]); last = p; } }); return out; }
 
 /* Automatisch aufstufen: schneller als geplant → schwerere Touren vorschlagen */
 function progressLevel(a, route, ratio) {
@@ -883,15 +900,12 @@ function renderLog() {
   $('pLog').querySelectorAll('[data-gpx]').forEach((b) => (b.onclick = () => { const x = tours.find((y) => y.id === b.dataset.gpx); saveGpx(x.name, x.pts); }));
   $('pLog').querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => openTour(tours.find((y) => y.id === b.dataset.t))));
 }
-function openTour(x) {
-  if (!x.segs && x.pts.length > 1) { // ältere Aufnahme: aus der gespeicherten Linie nachrechnen
-    const pts = x.pts.map((p) => ({ c: [p[0], p[1]], a: p[2], t: p[3] })), A = analyseTrack(pts, x.area);
-    x = { ...x, pauseMs: A.pauseMs, runMs: A.runMs, liftMs: A.liftMs, segs: storedSegs(A, pts, x.area) };
-  }
+function openTour(tour) {
+  const { x } = tourData(tour);
   openDialog(`<h2>${esc(x.name)}</h2>${tourStats(x)}${tourTimeline(x)}
-    <button class="btn wide" id="dMap">${t('tourOnMap')}</button><button class="btn alt wide" id="dClose">${t('close')}</button>`);
-  $('dClose').onclick = closeDialog;
-  $('dMap').onclick = () => { closeDialog(); showTab('map'); map.getSource('track').setData(fc([lineF(x.pts.map((p) => [p[0], p[1]]))])); const bb = new maplibregl.LngLatBounds(); x.pts.forEach((p) => bb.extend([p[0], p[1]])); map.fitBounds(bb, { padding: sheetPad(), maxZoom: 14 }); };
+    ${x.pts.length > 1 ? `<button class="btn wide" id="dMap">${t('tourOnMap')}</button>` : ''}<button class="btn alt wide" id="dClose">${t('close')}</button>`);
+  $('dClose').onclick = closeDialog; bindFlow(tour);
+  if ($('dMap')) $('dMap').onclick = () => openReplay(tour);
 }
 function levelCards() {
   return Object.entries(AREAS).filter(([, a]) => !a.soon).map(([a, A]) => {

@@ -58,11 +58,16 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   await drive([[1650, 1400, 100]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
   tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
   check('Pause erkannt', Math.abs(tour.pauseMs / 60000 - 20) < 1.5 && tour.runs === 1 && tour.runMs < 260000, `Pause ${(tour.pauseMs / 60000).toFixed(1)} min, bergab ${(tour.runMs / 60000).toFixed(1)} min`);
-  check('Ablauf nach dem Beenden', (await page.locator('.flow > div').count()) === 3);
+  check('Ablauf nach dem Beenden', (await page.locator('.flow > *').count()) === 3);
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/pause-ende.png' });
   await page.click('#dOk'); await page.locator('#pLog [data-t]').first().click();
-  check('Tour im Logbuch öffnen', await page.isVisible('.flow .seg-pause')); await page.click('#dMap');
-  check('Tour auf der Karte', await page.evaluate(() => $('dlg').hidden && !$('sheet').hidden));
+  check('Tour im Logbuch öffnen', await page.isVisible('.flow .seg-pause')); await page.locator('.flow [data-leg]').last().click();
+  /* Rückblick: Tempo an jedem Punkt */
+  check('Rückblick zeigt schnellste Stelle', await page.evaluate(() => $('rpV').textContent === fmtN(replay.legs[replay.k].vmax * 3.6, 1)), await page.textContent('#rpV'));
+  await page.waitForFunction(() => !map.isMoving()); check('Abfahrt ist im Kartenausschnitt', await page.evaluate(() => { const top = $('sheet').getBoundingClientRect().top; return replay.legs[replay.k].pts.every((p) => { const q = map.project(p.c); return q.x > 0 && q.x < innerWidth && q.y > 0 && q.y < top; }); }));
+  const p0 = await page.textContent('#rpAt'); await page.fill('#rpPos', '30'); check('Anderer Punkt, andere Werte', (await page.textContent('#rpAt')) !== p0, await page.textContent('#rpAt'));
+  await page.evaluate(() => { const P = replay.legs[replay.k].pts; replay.tap(P.at(-1).c); }); check('Tippen auf die Linie', (await page.textContent('.speedpin')).includes('km/h'));
+  await page.click('#rpPrev'); await page.click('#rpClose'); check('Rückblick geschlossen', await page.evaluate(() => !replay && !$('pLog').hidden && map.getLayoutProperty('routes', 'visibility') === 'visible' && !document.querySelector('.speedpin')));
   /* Aufnahme von vor diesem Update */
   await page.evaluate(() => { const l = store.get('sr.tours', []); for (const k of ['segs', 'pauseMs', 'runMs', 'liftMs']) delete l[0][k]; store.set('sr.tours', l); showTab('log'); });
   await page.locator('#pLog [data-t]').first().click(); check('Ältere Aufnahme wird nachgerechnet', await page.isVisible('.flow .seg-pause')); await page.click('#dClose');
