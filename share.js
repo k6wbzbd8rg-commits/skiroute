@@ -45,13 +45,14 @@ async function sendLink(name, text, url) {
 }
 
 /* Link öffnen. Liefert true, wenn einer da war. */
+let linkOpened = false; // dann fragt die App erst später nach einer abgebrochenen Aufnahme, gesichert bleibt sie
 function openLink(href) {
   const m = /#s=([\w-]+)/.exec(href); if (!m) return false;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   const d = unpackLink(m[1]);
   if (rec) { toast(t('recNote')); return true; } // laufende Aufnahme nicht stören
   const ok = d && ({ p: openPlanLink, t: openTourLink, f: openFriendLink })[d[0]]?.(d);
-  if (!ok) toast(t('shareBad'), 6000);
+  if (ok) linkOpened = true; else toast(t('shareBad'), 6000);
   return !!ok;
 }
 async function mapLoaded() { for (let i = 0; i < 150 && !mapReady; i++) await new Promise((r) => setTimeout(r, 100)); await placesReady; return mapReady && !!PLACES; }

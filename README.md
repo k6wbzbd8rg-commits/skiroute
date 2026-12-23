@@ -26,3 +26,11 @@ Fahren zwei Gruppen mit unterschiedlichem Können, sucht `planGroups` für jede 
 - **Einladung:** Name und Saison-Summen, keine Orte. Der Stand von Freunden ändert sich nur mit einem neuen Link.
 
 Tempo zählt in der Rangliste absichtlich nicht, simulierte Touren auch nicht.
+
+## Aufnahme
+
+Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet das Handy die Seite, bietet die App beim nächsten Öffnen an, weiterzumachen oder zu speichern. Routen und eigene Touren lassen sich als GPX-Datei speichern, zum Beispiel für die Uhr.
+
+## Test
+
+`node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).

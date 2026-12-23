@@ -87,6 +87,9 @@ p{margin:0}
 .card{background:var(--panel2);border-radius:16px;padding:14px}
 .list{display:flex;flex-direction:column;gap:8px}
 .ritem{display:flex;gap:12px;align-items:center;text-align:left;border:0;background:var(--panel2);border-radius:14px;padding:12px;width:100%;color:var(--ink)}
+.tourrow{display:flex;gap:8px;align-items:stretch}
+.tourrow .ritem{min-width:0}
+.tourrow .btn{flex:none;font-size:13px;padding:10px 12px}
 .ritem b{display:block;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ritem .meta{font-size:13px;color:var(--mut)}
 .ritem .txt{flex:1;min-width:0}
