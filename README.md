@@ -19,6 +19,13 @@ Ob Lifte und Pisten offen sind, ist nicht bekannt.
 
 Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet das Handy die Seite, bietet die App beim nächsten Öffnen an, weiterzumachen oder zu speichern. Routen und eigene Touren lassen sich als GPX-Datei speichern, zum Beispiel für die Uhr.
 
+`track.js` rechnet aus den Punkten Abfahrten, Lifte und Pausen (ohne Oberfläche, auch in Node ladbar):
+
+- **Pause:** mindestens 5 Minuten am selben Ort, auch wenn das GPS dort ausfällt. Sie zählt weder zur Abfahrtszeit noch zum Durchschnittstempo. Steht der Lift unterwegs, bleibt das Liftzeit. Kürzeres Stehen am Anfang oder Ende einer Abfahrt zählt nicht zur Fahrzeit.
+- **Tempo:** vom Handy gemessen, sonst aus den Abständen. Einzelne GPS-Sprünge ergeben kein Höchsttempo.
+
+`replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve.
+
 ## Lawinenlage und Meldungen
 
 `safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-1.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr.
@@ -32,4 +39,8 @@ Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auc
 
 ## Test
 
-`node tests/lawine.cjs` prüft Lawinenstufen, Ausfälle des Berichts und Meldungen, `node tests/smoke.cjs` die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
+`node tests/track.cjs` prüft Pausen und Tempo mit nachgestellten Skitagen.
+
+`node tests/lawine.cjs` prüft Lawinenstufen, Ausfälle des Berichts und Meldungen.
+
+`node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
