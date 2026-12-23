@@ -19,6 +19,12 @@ Ob Lifte und Pisten offen sind, ist nicht bekannt.
 
 Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet das Handy die Seite, bietet die App beim nächsten Öffnen an, weiterzumachen oder zu speichern. Routen und eigene Touren lassen sich als GPX-Datei speichern, zum Beispiel für die Uhr.
 
+## Konten
+
+`account.js` bietet Anmeldung per E-Mail-Code und sichert Touren, Profil und Meldungen online (Supabase). Ohne Anmeldung bleibt alles auf dem Gerät. Solange `config.js` nicht ausgefüllt ist, erscheint keine Anmeldung. Einrichtung: [konto/EINRICHTEN.md](konto/EINRICHTEN.md).
+
 ## Test
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
+
+`node tests/konto.cjs` prüft Anmeldung und Abgleich gegen eine echte Postgres-Datenbank, die Anmeldung von Supabase ist dabei nachgebaut.

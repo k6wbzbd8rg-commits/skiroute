@@ -78,6 +78,7 @@ p{margin:0}
 .between{justify-content:space-between}
 .btn{border:0;border-radius:12px;min-height:46px;padding:10px 16px;background:var(--acc);color:#fff;font-weight:750;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn.alt{background:var(--panel2);color:var(--ink)}
+.card .btn.alt{border:1px solid #3a4a6c}
 .btn.red{background:var(--red)}
 .btn.wide{width:100%}
 .btn:disabled{opacity:.45;cursor:default}

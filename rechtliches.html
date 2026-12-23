@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SkiRoute: Impressum und Datenschutz</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+body{margin:0;background:#0b1220;color:#f1f5fb;font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:680px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:28px;line-height:1.2}h2{font-size:20px;margin:32px 0 6px}
+a{color:#7cb4ff}p,ul{margin:0 0 12px}ul{padding-left:22px}.adr{white-space:pre-line}
+</style>
+</head>
+<body>
+<main id="off"><h1>Impressum und Datenschutz</h1><p>Konten sind in dieser App noch nicht eingeschaltet. Touren, Profil und Meldungen bleiben auf deinem Gerät.</p><p><a href="./">Zurück zur App</a></p></main>
+<main id="on" hidden>
+<h1>Impressum</h1>
+<p class="adr" data-b="adr"></p>
+<p>E-Mail: <a data-b="mail"></a></p>
+
+<h1>Datenschutzerklärung</h1>
+<h2>Wer verantwortlich ist</h2>
+<p>Verantwortlich für die Verarbeitung deiner Daten ist die oben im Impressum genannte Person.</p>
+
+<h2>Ohne Anmeldung</h2>
+<p>Touren, Profil und gemeldete Gefahrenstellen speichert die App nur in deinem Browser auf deinem Gerät. Wir bekommen diese Daten nicht. Du kannst sie im Profil unter „Alle Daten auf diesem Gerät löschen“ entfernen.</p>
+
+<h2>Mit Konto</h2>
+<p>Wenn du dich anmeldest, speichern wir online:</p>
+<ul>
+<li>deine E-Mail-Adresse und die Zeitpunkte deiner Anmeldungen,</li>
+<li>deine Touren mit aufgezeichnetem Weg, Uhrzeiten, Höhe und Tempo, auch die, die vor der Anmeldung schon auf dem Gerät lagen,</li>
+<li>dein Profil (Name, Können, Tempo), deine gemeldeten Gefahrenstellen und die Freunde, die du in der App hinzugefügt hast.</li>
+</ul>
+<p>Wir brauchen das, um deine Touren zu sichern und dir auf anderen Geräten zu zeigen. Rechtsgrundlage ist Art. 6 Abs. 1 Buchstabe b DSGVO (Nutzung des Kontos). Andere Nutzer können deine Daten nicht sehen. Wir verkaufen nichts und zeigen keine Werbung.</p>
+<p>Die Daten bleiben gespeichert, bis du dein Konto löschst. Das geht jederzeit in der App unter Profil, „Konto löschen“. Sicherungskopien beim Anbieter können noch kurze Zeit bestehen.</p>
+
+<h2>Dienste, die wir nutzen</h2>
+<ul>
+<li><b>Supabase</b> (Supabase, Inc.) speichert Konten und Touren in unserem Auftrag. <a href="https://supabase.com/privacy">Datenschutz bei Supabase</a></li>
+<li><b>Brevo</b> (Sendinblue SAS, Frankreich) verschickt die E-Mails mit dem Anmeldecode und bekommt dafür deine E-Mail-Adresse. <a href="https://www.brevo.com/legal/privacypolicy/">Datenschutz bei Brevo</a></li>
+<li><b>GitHub Pages</b> (GitHub, Inc., USA) liefert die App aus und verarbeitet dabei deine IP-Adresse. <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">Datenschutz bei GitHub</a></li>
+<li><b>Karten, Gelände, Satellitenbilder und Ortssuche</b> kommen von OpenFreeMap, Amazon Web Services, Esri und OpenStreetMap (Nominatim). Diese Anbieter sehen deine IP-Adresse, den angezeigten Kartenausschnitt und bei der Ortssuche deinen Suchbegriff.</li>
+</ul>
+<p>Rechtsgrundlage für das Ausliefern der App und der Karten ist Art. 6 Abs. 1 Buchstabe f DSGVO (eine funktionierende App). Dabei können Daten in die USA gelangen.</p>
+
+<h2>Standort</h2>
+<p>Den Standort nutzt die App nur, wenn du ihn im Browser erlaubst. Du kannst das dort jederzeit wieder abschalten.</p>
+
+<h2>Speicher in deinem Browser</h2>
+<p>Die App legt Touren, Einstellungen und deine Anmeldung im Speicher deines Browsers ab. Das ist nötig, damit sie funktioniert. Cookies zur Werbung oder Nachverfolgung gibt es nicht.</p>
+
+<h2>Deine Rechte</h2>
+<p>Du kannst Auskunft, Berichtigung, Löschung, Einschränkung und Herausgabe deiner Daten verlangen und der Verarbeitung nach Art. 6 Abs. 1 Buchstabe f widersprechen. Schreib dafür an die E-Mail-Adresse oben. Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren.</p>
+<p><a href="./">Zurück zur App</a></p>
+</main>
+<script src="config.js"></script>
+<script>
+if (CLOUD_ON) {
+  const b = CONFIG.betreiber, q = (k) => document.querySelector('[data-b=' + k + ']');
+  q('adr').textContent = b.name + '\n' + b.anschrift; q('mail').textContent = b.email; q('mail').href = 'mailto:' + b.email;
+  document.getElementById('off').hidden = true; document.getElementById('on').hidden = false;
+}
+</script>
+</body>
+</html>

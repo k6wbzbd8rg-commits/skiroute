@@ -64,7 +64,7 @@ const PISTE_COL = ['', '#2563eb', '#dc2626', '#111827', '#f59e0b']; // blau, rot
 const DEFAULT_PROFILE = { name: '', area: 'skitour', levels: { skitour: 1, ski: 2, wandern: 2, schneeschuh: 1, trail: 2, klettern: 1 }, pace: {}, progress: {}, onboarded: false, founder: null };
 let profile = Object.assign({}, DEFAULT_PROFILE, store.get('sr.profile', {}));
 profile.levels = Object.assign({}, DEFAULT_PROFILE.levels, profile.levels);
-const saveProfile = () => store.set('sr.profile', profile);
+const saveProfile = () => { store.set('sr.profile', profile); syncSoon(); };
 let area = profile.area || 'skitour';
 const levelOf = (a = area) => profile.levels[a] || 1;
 
@@ -747,12 +747,15 @@ function finishRec(r) {
   const tours = store.get('sr.tours', []); tours.unshift(tour);
   const saved = saveTours(tours);
   if (saved && !r.sim) clearDraft();
+  if (saved) syncSoon(500);
   openDialog(`<h2>${t(saved ? 'tourSaved' : 'storageFull')}</h2>
     <div class="stats"><div class="stat"><b>${fmtDur(dur)}</b><span>${t('duration')}</span></div><div class="stat"><b>${fmtDist(tour.dist)}</b><span>${t('distance')}</span></div><div class="stat"><b class="upc">↑ ${fmtN(tour.up)}</b><span>${t('ascent')}</span></div>
     ${r.area === 'ski' ? `<div class="stat"><b>${tour.runs}</b><span>${t('runs')}</span></div><div class="stat"><b>${tour.lifts}</b><span>${t('lifts')}</span></div>` : ''}<div class="stat"><b>${fmtN(tour.vmax * 3.6)}</b><span>${t('topSpeed')}</span></div></div>
     ${msg ? `<div class="card">${msg}</div>` : ''}
     ${r.sim ? `<p class="hint">${t('simSavedNote')}</p>` : ''}
+    ${saved ? savedHint() : ''}
     <button class="btn wide" id="dOk">${t('toLogbook')}</button>`);
+  bindSavedHint();
   $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); showTab('log'); };
 }
 /* Speicher voll: Linien der ältesten Touren gröber machen, damit die neue Tour sicher ankommt. Zahlen bleiben gleich. */
@@ -870,6 +873,7 @@ const FOUNDER_MAX = 1000;
 function renderProfile() {
   $('pProfile').innerHTML = `<div class="inner">
     <h1>${t('tab_profile')}</h1>
+    ${accountCard()}
     <label class="f">${t('yourName')}<input type="text" id="pName" maxlength="40" value="${esc(profile.name)}"></label>
     <div class="card stack"><h3>${t('levelsTitle')}</h3><p class="hint">${t('levelsHint')}</p>
       ${Object.entries(AREAS).filter(([, a]) => !a.soon).map(([a, A]) => `<div class="stack" style="gap:6px"><b>${A.em} ${t('area_' + a)}</b><div class="lvl" data-a="${a}">${[1, 2, 3, 4].map((l) => `<button data-l="${l}" aria-pressed="${levelOf(a) === l}">${t('level' + l)}</button>`).join('')}</div></div>`).join('')}
@@ -877,8 +881,9 @@ function renderProfile() {
     <div class="card stack"><h3>${t('founderTitle')}</h3><p>${profile.founder ? t('founderYou', { n: profile.founder }) : t('founderText', { n: FOUNDER_MAX })}</p>${profile.founder ? '' : `<button class="btn" id="pFounder">${t('founderJoin')}</button>`}<p class="hint">${t('founderNote')}</p></div>
     <label class="f">${t('language')}<select id="pLang">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select></label>
     <div class="card stack"><h3>${t('locationTitle')}</h3><p class="mut">${t(profile.geo === 'granted' ? 'geoOn' : profile.geo === 'denied' ? 'geoOffHelp' : 'geoAsk')}</p><button class="btn alt" id="pGeo">${t('useLocation')}</button></div>
-    <p class="hint">${t('privacy')}</p>
+    <p class="hint">${t(session() ? 'acPrivacy' : 'privacy')}</p>
     <button class="btn alt" id="pReset">${t('resetData')}</button></div>`;
+  drawAccount();
   $('pName').oninput = (e) => { profile.name = e.target.value.trim(); saveProfile(); renderAvatar(); };
   $('pProfile').querySelectorAll('.lvl').forEach((g) => (g.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; profile.levels[g.dataset.a] = +b.dataset.l; profile.progress[g.dataset.a] = 0; saveProfile(); renderProfile(); refreshRoutes(); }));
   $('pLang').onchange = (e) => setLang(e.target.value);
@@ -896,7 +901,8 @@ function onboarding(step = 0) {
   if (step === 0) {
     openDialog(`<h2>${t('welcome')}</h2><p class="mut">${t('welcomeText')}</p>
       <div class="stack">${Object.entries(AREAS).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
-      <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>`);
+      <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>${CLOUD_ON ? `<button class="btn alt wide" id="oAcc">${t('acHave')}</button>` : ''}`);
+    if ($('oAcc')) $('oAcc').onclick = () => loginDialog(() => { if (!profile.onboarded) onboarding(0); });
     $('oLang').onchange = (e) => { setLang(e.target.value); onboarding(0); };
     $('dlgBody').querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { area = b.dataset.a; profile.area = area; saveProfile(); renderAreas(); onboarding(AREAS[area].soon ? 2 : 1); }));
   } else if (step === 1) {
@@ -931,4 +937,5 @@ initMap();
 placesReady.then(() => refreshRoutes());
 
 if (!profile.onboarded) onboarding(0);
+startAccount();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
