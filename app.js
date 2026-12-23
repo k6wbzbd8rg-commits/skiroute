@@ -233,7 +233,10 @@ function addLayers() {
   map.addLayer({ id: 'routes-hit', type: 'line', source: 'routes', paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 16 } });
   map.addSource('sel', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'sel-case', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } });
-  map.addLayer({ id: 'sel', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'col'], '#ff5a1f'], 'line-width': ['case', ['==', ['get', 'k'], 'lift'], 3, 5] } });
+  map.addLayer({ id: 'sel', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'col'], '#ff1fc7'], 'line-width': ['case', ['==', ['get', 'k'], 'lift'], 4, 6] } });
+  map.addLayer({ id: 'sel-lift', type: 'line', source: 'sel', filter: ['==', ['get', 'k'], 'lift'], paint: { 'line-color': '#fff', 'line-width': 2, 'line-dasharray': [2, 2] } }); // Liftfahrten gestrichelt
+  map.addImage('arrow', arrowImg(), { pixelRatio: 2 });
+  map.addLayer({ id: 'sel-dir', type: 'symbol', source: 'sel', layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'arrow', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addSource('track', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'track', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2563eb', 'line-width': 4 } });
   map.addSource('speed', { type: 'geojson', data: fc([]) });
@@ -242,6 +245,11 @@ function addLayers() {
   map.addSource('hz', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'hz', type: 'circle', source: 'hz', paint: { 'circle-radius': 9, 'circle-color': '#dc2626', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
   drawHazards();
+}
+function arrowImg() { // Pfeil in Fahrtrichtung
+  const c = document.createElement('canvas'); c.width = c.height = 36; const x = c.getContext('2d');
+  x.beginPath(); x.moveTo(10, 7); x.lineTo(27, 18); x.lineTo(10, 29); x.lineTo(15, 18); x.closePath(); x.lineJoin = 'round'; x.lineWidth = 5; x.strokeStyle = '#8a0068'; x.stroke(); x.fillStyle = '#fff'; x.fill();
+  return x.getImageData(0, 0, 36, 36);
 }
 const fc = (features) => ({ type: 'FeatureCollection', features });
 const lineF = (ll, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: ll } });
@@ -374,7 +382,11 @@ function renderSheet() {
   body.querySelectorAll('.ritem').forEach((b) => (b.onclick = () => openRoute(b.dataset.id)));
 }
 
-function setSel(r) { planMarks(r); if (mapReady) map.getSource('sel').setData(fc(r ? r.steps ? planLines(r) : [lineF(r.ll), ...r.extra.map((x) => lineF(x))] : [])); }
+function setSel(r) {
+  planMarks(r); if (!mapReady) return;
+  for (const [id, on] of [['routes', 1], ['routes-case', 0.9]]) map.setPaintProperty(id, 'line-opacity', r?.plan ? (id === 'routes' ? 0.45 : 0.3) : ['case', ['get', 'dim'], 0.35, on]); // andere Pisten treten zurück
+  map.getSource('sel').setData(fc(r ? r.steps ? planLines(r) : [lineF(r.ll), ...r.extra.map((x) => lineF(x))] : []));
+}
 function fitRoute(r, opts = {}) {
   const b = new maplibregl.LngLatBounds(); r.ll.forEach((p) => b.extend(p));
   map.fitBounds(b, { padding: sheetPad(), maxZoom: 14, duration: 800, ...opts });
@@ -854,9 +866,10 @@ ${pts.map(([lon, lat, a, ts]) => `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFi
 </trkseg></trk>
 </gpx>`;
 }
-async function saveGpx(name, pts, note) {
-  const file = new File([gpxText(name, pts, note)], (name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'SkiRoute') + '.gpx', { type: 'application/gpx+xml' });
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) { // Handy: direkt an die Uhren-App weitergeben
+const fileName = (name, ext) => (name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'SkiRoute') + ext;
+const saveGpx = (name, pts, note) => saveFile(new File([gpxText(name, pts, note)], fileName(name, '.gpx'), { type: 'application/gpx+xml' }));
+async function saveFile(file) {
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) { // Handy: direkt an eine App weitergeben oder sichern
     try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
