@@ -1,7 +1,7 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
 const V = 'sr-v6';
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
-const CORE = ['./', 'index.html', 'style.css', 'app.js', 'planner.js', 'plan-ui.js', 'track.js', 'replay.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
+const CORE = ['./', 'index.html', 'style.css', 'app.js', 'planner.js', 'status.js', 'plan-ui.js', 'plan-pdf.js', 'safety.js', 'track.js', 'replay.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== DATA).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
@@ -11,3 +11,5 @@ self.addEventListener('fetch', (e) => {
   if (isData) e.respondWith(caches.open(DATA).then(async (c) => (await c.match(e.request)) || fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; })));
   else e.respondWith(fetch(e.request).then((r) => { const cl = r.clone(); caches.open(V).then((c) => c.put(e.request, cl)); return r; }).catch(() => caches.match(e.request)));
 });
+/* Lawinenwarnung angetippt: App nach vorn holen */
+self.addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil(self.clients.matchAll({ type: 'window' }).then((l) => (l[0] ? l[0].focus() : self.clients.openWindow('./')))); });

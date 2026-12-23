@@ -218,6 +218,7 @@ async function initMap() {
   map.on('moveend', () => { store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); });
   map.on('click', (e) => { if (replay) replay.tap(e.lngLat.toArray()); });
   map.on('click', 'routes-hit', (e) => { const f = e.features[0]; if (f && mode === 'map') openRoute(f.properties.id); });
+  map.on('click', 'hz', (e) => { const h = hazards().find((x) => x.at === e.features[0].properties.at); if (h) openHazard(h); });
   map.on('mouseenter', 'routes-hit', () => (map.getCanvas().style.cursor = 'pointer'));
   map.on('mouseleave', 'routes-hit', () => (map.getCanvas().style.cursor = ''));
 }
@@ -239,15 +240,23 @@ function addLayers() {
   map.addLayer({ id: 'routes-hit', type: 'line', source: 'routes', paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 16 } });
   map.addSource('sel', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'sel-case', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } });
-  map.addLayer({ id: 'sel', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'col'], '#ff5a1f'], 'line-width': ['case', ['==', ['get', 'k'], 'lift'], 3, 5] } });
+  map.addLayer({ id: 'sel', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'col'], '#ff1fc7'], 'line-width': ['case', ['==', ['get', 'k'], 'lift'], 4, 6] } });
+  map.addLayer({ id: 'sel-lift', type: 'line', source: 'sel', filter: ['==', ['get', 'k'], 'lift'], paint: { 'line-color': '#fff', 'line-width': 2, 'line-dasharray': [2, 2] } }); // Liftfahrten gestrichelt
+  map.addImage('arrow', arrowImg(), { pixelRatio: 2 });
+  map.addLayer({ id: 'sel-dir', type: 'symbol', source: 'sel', layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'arrow', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addSource('track', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'track', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2563eb', 'line-width': 4 } });
   map.addSource('speed', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'speed-case', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } });
   map.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': 5 } });
   map.addSource('hz', { type: 'geojson', data: fc([]) });
-  map.addLayer({ id: 'hz', type: 'circle', source: 'hz', paint: { 'circle-radius': 9, 'circle-color': '#dc2626', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'hz', type: 'circle', source: 'hz', paint: { 'circle-radius': 9, 'circle-color': ['case', ['get', 'old'], '#9ca3af', '#dc2626'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
   drawHazards();
+}
+function arrowImg() { // Pfeil in Fahrtrichtung
+  const c = document.createElement('canvas'); c.width = c.height = 36; const x = c.getContext('2d');
+  x.beginPath(); x.moveTo(10, 7); x.lineTo(27, 18); x.lineTo(10, 29); x.lineTo(15, 18); x.closePath(); x.lineJoin = 'round'; x.lineWidth = 5; x.strokeStyle = '#8a0068'; x.stroke(); x.fillStyle = '#fff'; x.fill();
+  return x.getImageData(0, 0, 36, 36);
 }
 const fc = (features) => ({ type: 'FeatureCollection', features });
 const lineF = (ll, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: ll } });
@@ -376,6 +385,7 @@ function renderSheet() {
   const head = focus ? t('toursAround', { n: fmtN(list.length), p: esc(focus.name) }) : t('toursHere', { n: fmtN(list.length) });
   body.innerHTML = `<div class="stack">
     <div class="row between"><h2>${head}</h2></div>
+    ${lawForList(c)}
     ${planTeaser()}
     <p class="hint">${t('forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
@@ -386,7 +396,11 @@ function renderSheet() {
   body.querySelectorAll('.ritem').forEach((b) => (b.onclick = () => openRoute(b.dataset.id)));
 }
 
-function setSel(r) { planMarks(r); if (mapReady) map.getSource('sel').setData(fc(r ? r.steps ? planLines(r) : [lineF(r.ll), ...r.extra.map((x) => lineF(x))] : [])); }
+function setSel(r) {
+  planMarks(r); if (!mapReady) return;
+  for (const [id, on] of [['routes', 1], ['routes-case', 0.9]]) map.setPaintProperty(id, 'line-opacity', r?.plan ? (id === 'routes' ? 0.45 : 0.3) : ['case', ['get', 'dim'], 0.35, on]); // andere Pisten treten zurück
+  map.getSource('sel').setData(fc(r ? r.steps ? planLines(r) : [lineF(r.ll), ...r.extra.map((x) => lineF(x))] : []));
+}
 function fitRoute(r, opts = {}) {
   const b = new maplibregl.LngLatBounds(); r.ll.forEach((p) => b.extend(p));
   map.fitBounds(b, { padding: sheetPad(), maxZoom: 14, duration: 800, ...opts });
@@ -410,6 +424,7 @@ function renderDetail() {
       <div class="stat"><b>${r.steep}°</b><span>${t('steepest')}</span></div>
       <div class="stat"><b>${r.loop ? t('loop') : t('oneWay')}</b><span>${t('type')}</span></div>
     </div>
+    ${lawForRoute(r)}
     ${r.from || r.to ? `<p class="mut">${esc(r.from || '?')} → ${esc(r.to || '?')}</p>` : ''}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
     <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
@@ -602,6 +617,7 @@ function offerDraft() {
 async function startRec(simulated, resumed) {
   if (!simulated && !('geolocation' in navigator)) return toast(t('noGeo'));
   if (!simulated && !resumed && store.get('sr.rec', null)?.pts?.length > 1) return offerDraft(); // erst die alte Aufnahme klären
+  if (!simulated && !resumed && (!(await lawGate(navRoute)) || rec)) return;
   rec = resumed || newRec(simulated); savedAt = 0;
   if (!simulated && !resumed) { clearDraft(); if (rec.route) store.set('sr.recRoute', rec.route); }
   document.body.classList.add('recording');
@@ -666,7 +682,7 @@ async function onPos(p, knownAlt) {
   showMe(pos, acc);
   map.getSource('track').setData(fc([lineF(rec.pts.map((q) => q.c))]));
   if (rec.route) navStep(pos, acc);
-  hazardStep(pos);
+  hazardStep(pos); lawStep();
   const vp = map.project(pos), sz = map.getCanvas().getBoundingClientRect(), pad = sheetPad();
   if (vp.x < 40 || vp.x > sz.width - 40 || vp.y < pad.top || vp.y > sz.height - pad.bottom) map.easeTo({ center: pos, padding: pad, duration: 500 });
   updateRecView();
@@ -868,9 +884,10 @@ ${pts.map(([lon, lat, a, ts]) => `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFi
 </trkseg></trk>
 </gpx>`;
 }
-async function saveGpx(name, pts, note) {
-  const file = new File([gpxText(name, pts, note)], (name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'SkiRoute') + '.gpx', { type: 'application/gpx+xml' });
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) { // Handy: direkt an die Uhren-App weitergeben
+const fileName = (name, ext) => (name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'SkiRoute') + ext;
+const saveGpx = (name, pts, note) => saveFile(new File([gpxText(name, pts, note)], fileName(name, '.gpx'), { type: 'application/gpx+xml' }));
+async function saveFile(file) {
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) { // Handy: direkt an eine App weitergeben oder sichern
     try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
@@ -878,23 +895,6 @@ async function saveGpx(name, pts, note) {
 }
 const gpxBtn = () => `<button class="btn alt wide" id="dGpx">⌚ ${t('gpxRoute')}</button>`;
 const bindGpx = (r) => { $('dGpx').onclick = () => saveGpx(title(r), r.ll.map((p, i) => [p[0], p[1], r.alts[i]]), 'Data © OpenStreetMap contributors, ODbL'); };
-
-/* Gefahrenstellen */
-function hazards() { return store.get('sr.hazards', []); }
-function drawHazards() { if (!mapReady && !map?.getSource('hz')) return; const s = map.getSource('hz'); s && s.setData(fc(hazards().map((h) => ({ type: 'Feature', properties: { k: h.k }, geometry: { type: 'Point', coordinates: h.c } })))); }
-function reportHazard() {
-  const c = rec?.pts.at(-1)?.c || me; if (!c) return toast(t('needPosition'));
-  const kinds = ['crevasse', 'avalanche', 'fall', 'rockfall', 'cornice', 'other'];
-  openDialog(`<h2>${t('reportHazard')}</h2><div class="stack">${kinds.map((k) => `<button class="btn alt wide" data-k="${k}">${t('hz_' + k)}</button>`).join('')}</div><button class="btn alt wide" id="dCancel">${t('cancel')}</button>`);
-  $('dlgBody').querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { const h = hazards(); h.push({ k: b.dataset.k, c, at: Date.now() }); store.set('sr.hazards', h); drawHazards(); closeDialog(); toast(t('hazardSaved')); }));
-  $('dCancel').onclick = closeDialog;
-}
-function hazardStep(pos) {
-  for (const h of hazards()) {
-    const d = hav(pos, h.c), key = h.at;
-    if (d < 120 && rec.lastHz !== key) { rec.lastHz = key; navigator.vibrate && navigator.vibrate([400, 150, 400]); toast(t('hazardNear', { k: t('hz_' + h.k), d: fmtDist(d) }), 6000); }
-  }
-}
 
 /* ---------- Logbuch ---------- */
 function renderLog() {
@@ -929,23 +929,6 @@ function levelCards() {
 }
 /* Liste aller Sportarten, mit Überschrift je Register */
 function bySeason(row) { return SEASONS.map((s) => `<h4 class="seasonh">${t('season_' + s)}</h4>${areasOf(s, false).map(row).join('')}`).join(''); }
-
-/* ---------- Sicherheit ---------- */
-function renderSafe() {
-  $('pSafe').innerHTML = `<div class="inner">
-    <h1>${t('tab_safe')}</h1>
-    <div class="card stack"><h3>${t('emergency')}</h3><p>${t('emergencyText')}</p><a class="btn red" href="tel:112">112</a></div>
-    <div class="card stack"><h3>${t('avalancheReport')}</h3><p class="mut">${t('avalancheText')}</p>
-      <a href="https://avalanche.report" target="_blank" rel="noopener">avalanche.report (Tirol, Südtirol, Trentino)</a>
-      <a href="https://www.lawinenwarndienst-bayern.de" target="_blank" rel="noopener">Lawinenwarndienst Bayern</a>
-      <a href="https://www.slf.ch" target="_blank" rel="noopener">SLF Schweiz</a>
-      <a href="https://www.lawinen.at" target="_blank" rel="noopener">lawinen.at (Österreich)</a>
-      <a href="https://meteofrance.com/meteo-montagne" target="_blank" rel="noopener">Météo-France montagne</a></div>
-    <div class="card stack"><h3>${t('hazardsTitle')}</h3><p class="mut">${t('hazardsText')}</p>
-      ${hazards().map((h, i) => `<div class="row between"><span>⚠ ${t('hz_' + h.k)} · ${fmtDate(h.at)}</span><button class="btn alt" data-del="${i}">${t('delete')}</button></div>`).join('') || `<p class="small mut">${t('noHazards')}</p>`}</div>
-    <div class="card stack"><h3>${t('gearTitle')}</h3><p class="mut">${t('gearText')}</p></div></div>`;
-  $('pSafe').querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { const h = hazards(); h.splice(+b.dataset.del, 1); store.set('sr.hazards', h); drawHazards(); renderSafe(); }));
-}
 
 /* ---------- Profil ---------- */
 const FOUNDER_MAX = 1000;
@@ -1012,6 +995,7 @@ function setLang(l) {
 /* ---------- Start ---------- */
 setLang(lang);
 initMap();
+initSafety();
 placesReady.then(() => refreshRoutes());
 
 if (!profile.onboarded) onboarding(0);
