@@ -5,7 +5,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const store = {
   get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }, // false: Speicher voll
+  del: (k) => { try { localStorage.removeItem(k); } catch {} },
 };
 
 /* ---------- Sprache ---------- */
@@ -207,7 +208,7 @@ async function initMap() {
   } catch { baseOk = false; }
   const start = store.get('sr.view', { c: [11.2, 47.05], z: 9 });
   map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: { compact: true }, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
-  map.on('load', () => { addLayers(); mapReady = true; applyLayers(); refreshRoutes(); });
+  map.on('load', () => { addLayers(); mapReady = true; applyLayers(); refreshRoutes(); offerDraft(); });
   map.on('moveend', () => { store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); });
   map.on('click', 'routes-hit', (e) => { const f = e.features[0]; if (f && mode === 'map') openRoute(f.properties.id); });
   map.on('mouseenter', 'routes-hit', () => (map.getCanvas().style.cursor = 'pointer'));
@@ -397,10 +398,12 @@ function renderDetail() {
     <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
     ${Math.abs(exp - base) > 0.05 ? `<p class="hint">${t('paceNote', { a: fmtDur(base * 3600000), b: fmtDur(exp * 3600000) })}</p>` : ''}
     ${r.desc ? `<p class="small mut">${esc(r.desc)}</p>` : ''}
+    ${gpxBtn()}
     <p class="hint">${t('safetyShort')} · <a href="https://www.openstreetmap.org/${r.id[0] === 'r' ? 'relation' : 'way'}/${r.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a></p></div>`;
   $('dClose').onclick = () => { selected = null; setSel(null); renderSheet(); };
   $('dNav').onclick = () => { navRoute = r; showTab('rec'); };
   $('d3d').onclick = () => { if (!terrainOn) setTerrain(true); fitRoute(r, { pitch: 65, bearing: -20, maxZoom: 13.5, duration: 1600 }); };
+  bindGpx(r);
   requestAnimationFrame(() => profileChart($('prof'), $('profInfo'), r));
 }
 const steepCol = (d) => (d < 10 ? '#7fb77e' : d < 20 ? '#e8c547' : d < 30 ? '#f08a24' : '#d7263d');
@@ -518,7 +521,7 @@ $('bLayers').onclick = () => {
 let navRoute = null, rec = null, watchId = null, wakeLock = null, simTimer = null;
 function newRec(simulated) {
   return { area, route: navRoute, sim: simulated, t0: Date.now(), pts: [], dist: 0, up: 0, down: 0, ref: null, vmax: 0, moving: 0, lastT: null, kf: null,
-    phase: null, ext: null, runs: 0, lifts: 0, climbs: 0, runVert: 0, offSince: null, maxIdx: 0, dropped: 0, lastHz: null, done: false };
+    phase: null, ext: null, lo: null, hi: null, pstart: null, runs: 0, lifts: 0, climbs: 0, runVert: 0, offSince: null, maxIdx: 0, dropped: 0, lastHz: null, done: false };
 }
 function renderRec() {
   const body = $('sheetBody'); setSheet(rec ? 1 : 1);
@@ -559,16 +562,45 @@ function renderRec() {
   $('rStop').onclick = stopRec; $('rHz').onclick = reportHazard;
   updateRecView();
 }
-async function startRec(simulated) {
+/* Laufende Aufnahme sichern: Handys beenden Seiten im Hintergrund, ohne dass die App es merkt */
+let savedAt = 0;
+function saveDraft(force) {
+  if (!rec || rec.sim || !rec.pts.length || (!force && Date.now() - savedAt < 15000)) return;
+  savedAt = Date.now();
+  const last = rec.pts.length - 1, pts = rec.pts.filter((p, i) => i === 0 || i === last || i % 3 === 0); // jeder dritte Punkt reicht zum Wiederherstellen
+  store.set('sr.rec', { ...rec, route: null, pts });
+}
+function clearDraft() { store.del('sr.rec'); store.del('sr.recRoute'); }
+async function keepAwake() { try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveDraft(true);
+  else if (rec) keepAwake(); // der Browser gibt die Bildschirmsperre beim Wechseln der App frei
+});
+addEventListener('pagehide', () => saveDraft(true));
+function offerDraft() {
+  const d = store.get('sr.rec', null); if (!d || rec) return;
+  if (!(d.pts?.length > 1)) return clearDraft();
+  openDialog(`<h2>${t('recBroken')}</h2><p class="mut">${t('recBrokenText', { d: fmtDate(d.t0), k: fmtDist(d.dist), u: fmtN(Math.round(d.up)) })}</p>
+    <button class="btn wide" id="dResume">${t('recResume')}</button><button class="btn alt wide" id="dKeep">${t('recKeep')}</button><button class="btn alt wide" id="dDrop">${t('recDrop')}</button>`);
+  const restore = () => { closeDialog(); d.route = store.get('sr.recRoute', null); d.kf = null; d.gap = true; return d; };
+  $('dResume').onclick = () => { const r = restore(); navRoute = r.route; showTab('rec'); startRec(false, r); };
+  $('dKeep').onclick = () => finishRec(restore());
+  let armed = false; $('dDrop').onclick = () => { if (armed) { clearDraft(); return closeDialog(); } armed = true; $('dDrop').textContent = t('recDropSure'); };
+}
+async function startRec(simulated, resumed) {
   if (!simulated && !('geolocation' in navigator)) return toast(t('noGeo'));
-  rec = newRec(simulated); document.body.classList.add('recording');
-  map.getSource('track').setData(fc([]));
+  if (!simulated && !resumed && store.get('sr.rec', null)?.pts?.length > 1) return offerDraft(); // erst die alte Aufnahme klären
+  rec = resumed || newRec(simulated); savedAt = 0;
+  if (!simulated && !resumed) { clearDraft(); if (rec.route) store.set('sr.recRoute', rec.route); }
+  document.body.classList.add('recording');
+  map.getSource('track').setData(fc(rec.pts.length > 1 ? [lineF(rec.pts.map((q) => q.c))] : []));
   if (rec.route) setSel(rec.route);
   renderRec(); setSheet(1);
-  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+  await keepAwake();
+  if (!rec) return;
   if (simulated) startSim();
   else watchId = navigator.geolocation.watchPosition(onPos, (e) => { if (e.code === 1) { toast(t('geoDenied')); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
-  if (rec.route) map.flyTo({ center: rec.route.ll[0], zoom: 14.5, pitch: terrainOn ? 55 : 0, padding: sheetPad() });
+  if (rec.route && !resumed) map.flyTo({ center: rec.route.ll[0], zoom: 14.5, pitch: terrainOn ? 55 : 0, padding: sheetPad() });
 }
 function startSim() { // simulierte Bewegung entlang der Route, zum Ausprobieren zu Hause
   const r = rec.route, d = r.dist; let s = 0, tSim = 0; const t0 = Date.now();
@@ -608,7 +640,8 @@ async function onPos(p, knownAlt) {
     const dd = hav(prev.c, pos), dt = (ts - prev.t) / 1000;
     if (dd < 2 && dt < 20) return;
     rec.dist += dd; const sp = dt > 0 ? dd / dt : 0;
-    if (sp > 0.4) rec.moving += dt * 1000;
+    if (rec.gap) rec.gap = false; // Unterbrechung zählt nicht als Fahrzeit
+    else if (sp > 0.4) rec.moving += dt * 1000;
     if (sp < 40) rec.vmax = Math.max(rec.vmax, sp);
     rec.speed = sp;
   }
@@ -619,6 +652,7 @@ async function onPos(p, knownAlt) {
   }
   rec.pts.push({ c: pos, t: ts, a: Number.isFinite(alt) ? Math.round(alt) : null });
   rec.alt = alt;
+  saveDraft();
   showMe(pos, acc);
   map.getSource('track').setData(fc([lineF(rec.pts.map((q) => q.c))]));
   if (rec.route) navStep(pos, acc);
@@ -629,17 +663,26 @@ async function onPos(p, knownAlt) {
 }
 /* Phasen: Aufstieg, Lift (schneller als 1.000 Hm/h), Abfahrt */
 function phaseStep(alt, ts) {
-  if (!rec.ext) { rec.ext = { a: alt, t: ts }; rec.phase = null; rec.pstart = { a: alt, t: ts }; return; }
-  const H = 30;
-  if (rec.phase !== 'down' && alt > rec.ext.a) rec.ext = { a: alt, t: ts };
-  if (rec.phase === 'down' && alt < rec.ext.a) rec.ext = { a: alt, t: ts };
-  if (rec.phase !== 'down' && rec.ext.a - alt >= H) { // Wechsel nach unten
-    if (rec.phase === 'up') { const hm = rec.ext.a - rec.pstart.a, hrs = (rec.ext.t - rec.pstart.t) / 3600000; if (hm > 30) { if (hrs > 0 && hm / hrs > 1000) rec.lifts++; else rec.climbs++; } }
-    rec.pstart = rec.ext; rec.phase = 'down'; rec.ext = { a: alt, t: ts };
-  } else if (rec.phase !== 'up' && alt - rec.ext.a >= H) {
-    if (rec.phase === 'down') { const v = rec.pstart.a - rec.ext.a; if (v > 30) { rec.runs++; rec.runVert += v; } }
-    rec.pstart = rec.ext; rec.phase = 'up'; rec.ext = { a: alt, t: ts };
+  const H = 30, p = { a: alt, t: ts };
+  if (!rec.phase) { // Anfang: vom tiefsten oder höchsten Punkt aus, je nachdem wohin es zuerst geht
+    if (!rec.lo || alt < rec.lo.a) rec.lo = p;
+    if (!rec.hi || alt > rec.hi.a) rec.hi = p;
+    if (alt - rec.lo.a >= H) { rec.phase = 'up'; rec.pstart = rec.lo; rec.ext = p; } else if (rec.hi.a - alt >= H) { rec.phase = 'down'; rec.pstart = rec.hi; rec.ext = p; }
+    return;
   }
+  const s = rec.phase === 'up' ? 1 : -1;
+  if ((alt - rec.ext.a) * s > 0) rec.ext = p;
+  else if ((rec.ext.a - alt) * s >= H) { endPhase(rec); rec.pstart = rec.ext; rec.phase = s > 0 ? 'down' : 'up'; rec.ext = p; }
+}
+/* Abschnitt zählen; auch beim Speichern nötig, sonst fehlt die letzte Abfahrt */
+function endPhase(r) {
+  if (!r.phase) return;
+  const hm = Math.abs(r.ext.a - r.pstart.a);
+  if (r.phase === 'down') { r.runs++; r.runVert += hm; return; }
+  let t0 = r.pstart.t; // Pause oder Anstehen vor dem Lift zählt nicht zur Fahrzeit
+  for (const p of r.pts) if (p.t > t0 && p.t < r.ext.t && p.a !== null && p.a <= r.pstart.a + 10) t0 = p.t;
+  const hrs = (r.ext.t - t0) / 3600000;
+  if (hrs > 0 && hm / hrs > 1000) r.lifts++; else r.climbs++;
 }
 function navStep(pos, acc) {
   const r = rec.route, d = r.dist;
@@ -684,7 +727,11 @@ async function stopRec() {
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
   document.body.classList.remove('recording'); $('banner').hidden = true;
   const r = rec; rec = null;
-  if (r.pts.length < 2) { toast(t('tooShort')); renderRec(); return; }
+  if (r.pts.length < 2) { if (!r.sim) clearDraft(); toast(t('tooShort')); renderRec(); return; }
+  finishRec(r);
+}
+function finishRec(r) {
+  endPhase(r);
   const end = r.pts.at(-1).t, dur = end - r.pts[0].t;
   const tour = { id: 't' + Date.now(), area: r.area, name: r.route ? title(r.route) : t('area_' + r.area) + ' ' + fmtDate(r.t0), date: r.t0, dur, moving: r.moving, dist: Math.round(r.dist), up: Math.round(r.up), down: Math.round(r.down), vmax: r.vmax, runs: r.runs, lifts: r.lifts, runVert: Math.round(r.runVert), sim: r.sim,
     route: r.route ? { id: r.route.id, grade: r.route.grade } : null, pts: decimate(r.pts) };
@@ -697,14 +744,24 @@ async function stopRec() {
       msg = progressLevel(r.area, r.route, ratio);
     } else msg = t('notCompleted', { p: Math.round(frac * 100) });
   }
-  const tours = store.get('sr.tours', []); tours.unshift(tour); store.set('sr.tours', tours);
-  openDialog(`<h2>${t('tourSaved')}</h2>
+  const tours = store.get('sr.tours', []); tours.unshift(tour);
+  const saved = saveTours(tours);
+  if (saved && !r.sim) clearDraft();
+  openDialog(`<h2>${t(saved ? 'tourSaved' : 'storageFull')}</h2>
     <div class="stats"><div class="stat"><b>${fmtDur(dur)}</b><span>${t('duration')}</span></div><div class="stat"><b>${fmtDist(tour.dist)}</b><span>${t('distance')}</span></div><div class="stat"><b class="upc">↑ ${fmtN(tour.up)}</b><span>${t('ascent')}</span></div>
     ${r.area === 'ski' ? `<div class="stat"><b>${tour.runs}</b><span>${t('runs')}</span></div><div class="stat"><b>${tour.lifts}</b><span>${t('lifts')}</span></div>` : ''}<div class="stat"><b>${fmtN(tour.vmax * 3.6)}</b><span>${t('topSpeed')}</span></div></div>
     ${msg ? `<div class="card">${msg}</div>` : ''}
     ${r.sim ? `<p class="hint">${t('simSavedNote')}</p>` : ''}
     <button class="btn wide" id="dOk">${t('toLogbook')}</button>`);
   $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); showTab('log'); };
+}
+/* Speicher voll: Linien der ältesten Touren gröber machen, damit die neue Tour sicher ankommt. Zahlen bleiben gleich. */
+function saveTours(tours) {
+  while (!store.set('sr.tours', tours)) {
+    const old = tours.findLast((x, i) => i > 0 && x.pts.length > 100); if (!old) return false;
+    old.pts = old.pts.filter((_, i) => i % 2 === 0 || i === old.pts.length - 1);
+  }
+  return true;
 }
 function decimate(pts) { const out = []; let last = null; for (const p of pts) { if (!last || hav(last.c, p.c) > 15) { out.push([+p.c[0].toFixed(5), +p.c[1].toFixed(5), p.a, p.t]); last = p; } } return out; }
 
@@ -726,6 +783,28 @@ function progressLevel(a, route, ratio) {
   profile.progress[a] = pr; saveProfile();
   return msg;
 }
+
+/* GPX: Route oder eigene Tour als Datei, zum Beispiel für die Uhr */
+function gpxText(name, pts, note) { // pts: [lon, lat, Höhe, Zeit]
+  const x = (v) => esc(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="SkiRoute" xmlns="http://www.topografix.com/GPX/1/1">
+<metadata><name>${x(name)}</name>${note ? `<desc>${x(note)}</desc>` : ''}</metadata>
+<trk><name>${x(name)}</name><trkseg>
+${pts.map(([lon, lat, a, ts]) => `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}">${Number.isFinite(a) ? `<ele>${Math.round(a)}</ele>` : ''}${ts ? `<time>${new Date(ts).toISOString()}</time>` : ''}</trkpt>`).join('\n')}
+</trkseg></trk>
+</gpx>`;
+}
+async function saveGpx(name, pts, note) {
+  const file = new File([gpxText(name, pts, note)], (name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'SkiRoute') + '.gpx', { type: 'application/gpx+xml' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) { // Handy: direkt an die Uhren-App weitergeben
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+const gpxBtn = () => `<button class="btn alt wide" id="dGpx">⌚ ${t('gpxRoute')}</button>`;
+const bindGpx = (r) => { $('dGpx').onclick = () => saveGpx(title(r), r.ll.map((p, i) => [p[0], p[1], r.alts[i]]), 'Data © OpenStreetMap contributors, ODbL'); };
 
 /* Gefahrenstellen */
 function hazards() { return store.get('sr.hazards', []); }
@@ -758,7 +837,8 @@ function renderLog() {
     </div>
     <div class="card stack"><h3>${t('yourLevel')}</h3>${levelCards()}</div>
     <h3>${t('tours')}</h3>
-    <div class="list">${tours.map((x) => `<button class="ritem" data-t="${x.id}"><span class="grade" style="background:${AREAS[x.area].color}">${AREAS[x.area].em}</span><span class="txt"><b>${esc(x.name)}</b><span class="meta">${fmtDate(x.date)} · ${fmtDur(x.dur)} · ${fmtDist(x.dist)} · ↑ ${fmtN(x.up)} m${x.area === 'ski' ? ' · ' + x.runs + ' ' + t('runs') : ''}${x.ratio ? ' · ' + (x.ratio >= 1 ? '+' : '') + Math.round((x.ratio - 1) * 100) + ' %' : ''}${x.sim ? ' · ' + t('simShort') : ''}</span></span></button>`).join('') || `<p class="empty">${t('noToursYet')}</p>`}</div></div>`;
+    <div class="list">${tours.map((x) => `<div class="tourrow"><button class="ritem" data-t="${x.id}"><span class="grade" style="background:${AREAS[x.area].color}">${AREAS[x.area].em}</span><span class="txt"><b>${esc(x.name)}</b><span class="meta">${fmtDate(x.date)} · ${fmtDur(x.dur)} · ${fmtDist(x.dist)} · ↑ ${fmtN(x.up)} m${x.area === 'ski' ? ' · ' + x.runs + ' ' + t('runs') : ''}${x.ratio ? ' · ' + (x.ratio >= 1 ? '+' : '') + Math.round((x.ratio - 1) * 100) + ' %' : ''}${x.sim ? ' · ' + t('simShort') : ''}</span></span></button>${x.sim ? '' : `<button class="btn alt" data-gpx="${x.id}" aria-label="${t('gpxTour')}">GPX</button>`}</div>`).join('') || `<p class="empty">${t('noToursYet')}</p>`}</div></div>`;
+  $('pLog').querySelectorAll('[data-gpx]').forEach((b) => (b.onclick = () => { const x = tours.find((y) => y.id === b.dataset.gpx); saveGpx(x.name, x.pts); }));
   $('pLog').querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { const x = tours.find((y) => y.id === b.dataset.t); showTab('map'); map.getSource('track').setData(fc([lineF(x.pts.map((p) => [p[0], p[1]]))])); const bb = new maplibregl.LngLatBounds(); x.pts.forEach((p) => bb.extend([p[0], p[1]])); map.fitBounds(bb, { padding: sheetPad(), maxZoom: 14 }); }));
 }
 function levelCards() {
