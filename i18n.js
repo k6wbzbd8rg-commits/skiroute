@@ -6,6 +6,8 @@ const I18N = {
   tab_safe: ['Sicherheit', 'Safety', 'Sécurité', 'Sicurezza', 'Varnost', 'Seguridad', 'Veiligheid', 'Bezpieczeństwo'],
   tab_profile: ['Profil', 'Profile', 'Profil', 'Profilo', 'Profil', 'Perfil', 'Profiel', 'Profil'],
 
+  season_winter: ['Winter', 'Winter', 'Hiver', 'Inverno', 'Zima', 'Invierno', 'Winter', 'Zima'],
+  season_summer: ['Sommer', 'Summer', 'Été', 'Estate', 'Poletje', 'Verano', 'Zomer', 'Lato'],
   area_skitour: ['Skitour', 'Ski touring', 'Ski de rando', 'Scialpinismo', 'Turno smučanje', 'Esquí de travesía', 'Toerskiën', 'Skitury'],
   area_ski: ['Ski & Snowboard', 'Ski & snowboard', 'Ski & snowboard', 'Sci & snowboard', 'Smučanje & deskanje', 'Esquí y snowboard', 'Ski & snowboard', 'Narty i snowboard'],
   area_wandern: ['Wandern', 'Hiking', 'Randonnée', 'Escursionismo', 'Pohodništvo', 'Senderismo', 'Wandelen', 'Wędrówki'],

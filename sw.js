@@ -1,5 +1,5 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
-const V = 'sr-v2';
+const V = 'sr-v3';
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
 const CORE = ['./', 'index.html', 'style.css', 'app.js', 'planner.js', 'plan-ui.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())));
