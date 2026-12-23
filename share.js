@@ -86,14 +86,14 @@ function linkFailed() { closeDialog(); toast(t('shareGone'), 7000); if (!profile
 
 /* Angaben prüfen; was fehlt oder unbekannt ist, bekommt einen üblichen Wert */
 function readAsk(a, area, place, c) {
-  a = a && typeof a === 'object' ? a : {}; const prefs = PLAN_PREFS[area === 'ski' ? 'ski' : 'walk'], level = lvl(a.level) || 2, level2 = lvl(a.level2);
-  return { area, place: { name: str(place, 60) || '?', c }, level, hours: num(a.hours, 1, 8) || 4, pref: prefs.includes(a.pref) ? a.pref : 'explore', brk: !!a.brk, start: str(a.start, 40) || null, starts: null, seed: Number.isInteger(num(a.seed, 1, 999)) ? a.seed : 1, two: !!level2, level2: level2 || Math.max(1, level - 1) };
+  a = a && typeof a === 'object' ? a : {}; const known = PLAN_PREFS[area === 'ski' ? 'ski' : 'walk'], prefs = Array.isArray(a.prefs) ? known.filter((p) => a.prefs.includes(p)) : [], level = lvl(a.level) || 2, level2 = lvl(a.level2);
+  return { area, place: { name: str(place, 60) || '?', c }, level, hours: num(a.hours, 1, 8) || 4, prefs, brk: !!a.brk, start: str(a.start, 40) || null, starts: null, seed: Number.isInteger(num(a.seed, 1, 999)) ? a.seed : 1, two: !!level2, level2: level2 || Math.max(1, level - 1) };
 }
 async function openShared(area, make) {
   loadingDialog(); useArea(area); if (!(await mapLoaded())) return linkFailed();
   let r = null; try { r = await make(); } catch (e) { console.error(e); }
   if (!r) return linkFailed();
-  closeDialog(); focus = { name: r.place.name, c: r.place.c }; savePlan(r); showPlan(r);
+  closeDialog(); focus = { name: r.place.name, c: r.place.c }; savePlan(r); showPlan(r); recheck(r);
 }
 function openSkiLink([, place, lon, lat, ask, group, meet], nums) {
   const c = spot(lon, lat), cut = 1 + nums[0]; if (!c || !(cut > 1 && cut <= nums.length)) return false;
@@ -104,6 +104,7 @@ function openSkiLink([, place, lon, lat, ask, group, meet], nums) {
   }
   openShared('ski', async () => {
     const G = await skiNet(c), a = Planner.restoreSki(G, nums.slice(1, cut), { level: q.level }); if (!a) return null;
+    q.starts = curatedStarts(G, q.place);
     if (!m) return skiRoute({ ...q, two: false }, a);
     const b = Planner.restoreSki(G, nums.slice(cut), { level: q.level2 }); if (!b) return null;
     const r = groupRoutes({ ...q, two: true }, { a, b, meet: m }); return group === 1 ? swapGroup(r) : r;

@@ -98,19 +98,30 @@ const Planner = (() => {
     LF.forEach((f, fi) => { for (const [j, m] of nearest(f.pf, 130, -1, (j) => A[j] >= f.af - 12)) { const e = entry.get(j) || []; e.push([fi, m]); entry.set(j, e); } });
     return { xy, P, L, A, pid, pos, out, runs, LF, entry };
   }
+  /* Mehrere Vorlieben zusammen: je Pistenfarbe zählt der höchste Wert */
+  const TIP = 1e9, VIEW = 2e9; // besondere „Zellen“: Tipp am Weg, Aussichtspunkt
+  const has = (o, p) => o.prefs.includes(p);
+  function mixPrefs(o) {
+    const l = o.prefs.filter((p) => PREFS[p]).map((p) => PREFS[p]); if (!l.length) l.push(PREFS.explore);
+    return { w: [0, 1, 2, 3, 4].map((g) => Math.max(...l.map((x) => x.w[g]))), cell: Math.max(...l.map((x) => x.cell)), tip: has(o, 'hut') ? 2600 : 900, view: has(o, 'view') ? 1500 : 0 };
+  }
+  /* o.live: {lift: Map, run: Map} mit 'open' | 'closed', fehlend = unbekannt. Ohne o.live gibt es keine aktuelle Meldung. */
+  const liftSt = (o, l) => (o.live ? o.live.lift.get(l.id) || 'unknown' : 'none');
+  const runSt = (o, r) => (o.live ? o.live.run.get(r.id) || 'unknown' : 'none');
   const isFree = (r) => r.osm === 'freeride' || /skiroute|itin[eé]ra/i.test(r.name || ''); // Skirouten sind nicht präpariert
-  const allowed = (r, o) => (isFree(r) ? o.pref === 'freeride' && o.level >= 3 : r.grade <= o.level || (o.relax && r.grade <= o.level + 1));
+  const statusOk = (r, o) => { const s = runSt(o, r); return s !== 'closed' && (s !== 'unknown' || (r.grade < 3 && !isFree(r))); }; // Schwarz und Freeride nur, wenn als offen gemeldet
+  const allowed = (r, o) => statusOk(r, o) && (isFree(r) ? has(o, 'freeride') && o.level >= 3 : r.grade <= o.level || (o.relax && r.grade <= o.level + 1));
 
   /* Beste Abfahrten von einer Bergstation zu allen erreichbaren Talstationen */
   function descend(G, f, o, noise, target) {
     const { out, runs, pid, P } = G, n = pid.length, cost = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n), h = new Heap();
-    const w = PREFS[o.pref].w, mult = runs.map((q, i) => (allowed(q.r, o) ? (1.5 - Math.min(1, w[q.r.grade] || 0.1) * 0.5) * noise[i] * (q.r.grade > o.level ? 5 : 1) : Infinity));
+    const w = mixPrefs(o).w, mult = runs.map((q, i) => (allowed(q.r, o) ? (1.5 - Math.min(1, w[q.r.grade] || 0.1) * 0.5) * noise[i] * (q.r.grade > o.level ? 5 : 1) * (runSt(o, q.r) === 'unknown' ? 1.4 : 1) : Infinity));
     for (const [j, m] of f.exits) { const c = m * 2; if (mult[pid[j]] < Infinity && c < cost[j]) { cost[j] = c; h.push(c, j); } }
     const hit = new Map(), fin = { c: Infinity, j: -1 };
     while (h.size) {
       const u = h.pop(); if (done[u]) continue; done[u] = 1; const c = cost[u];
       if (c > 25000) break;
-      const e = G.entry.get(u); if (e) for (const [li, m] of e) { const cc = c + m * 2; if (!(hit.get(li)?.c <= cc)) hit.set(li, { c: cc, j: u, m }); }
+      const e = G.entry.get(u); if (e) for (const [li, m] of e) { if (liftSt(o, G.LF[li].l) === 'closed') continue; const cc = c + m * 2; if (!(hit.get(li)?.c <= cc)) hit.set(li, { c: cc, j: u, m }); }
       if (target) { const m = Math.hypot(P[u][0] - target.p[0], P[u][1] - target.p[1]); if (m < target.r && c + m * 2 < fin.c) { fin.c = c + m * 2; fin.j = u; fin.m = m; } }
       for (const [v, m, kind] of out[u]) { const k = mult[pid[v]]; if (k === Infinity) continue; const nc = c + (kind === 0 ? m * k : kind === 1 ? m * k * 3 : m * 2 + 25); if (nc < cost[v]) { cost[v] = nc; prev[v] = u; h.push(nc, v); } }
     }
@@ -123,31 +134,39 @@ const Planner = (() => {
     };
     const pos = (x) => G.pos[x];
     const res = new Map(); for (const [li, q] of hit) if (G.LF[li].l !== f.l || !G.LF[li].down) res.set(li, trace(q.j, q.m));
-    for (const [li, m] of f.walk) if (!res.has(li) || res.get(li).time > m / 1.2 + 120) if (!res.has(li)) res.set(li, { nodes: [], segs: [], cells: [], dist: 0, time: m / 1.2 });
+    for (const [li, m] of f.walk) if (liftSt(o, G.LF[li].l) !== 'closed') if (!res.has(li) || res.get(li).time > m / 1.2 + 120) if (!res.has(li)) res.set(li, { nodes: [], segs: [], cells: [], dist: 0, time: m / 1.2 });
     return { res, fin: fin.j >= 0 ? trace(fin.j, fin.m) : null };
   }
 
-  /* Lifte, an denen eine Runde sinnvoll beginnt: nah am Ort und mit Anschluss ans große Netz */
+  /* Einstiege ins Skigebiet: Talstationen, die man nicht erst mit einem tiefer gelegenen Lift erreicht */
   function skiStarts(G, near, o) {
-    const p = G.xy(near), LF = G.LF, noise = G.runs.map(() => 1);
-    const next = LF.map((f) => [...descend(G, f, { ...o, relax: true }, noise).res.keys()]);
+    const p = G.xy(near), LF = G.LF, noise = G.runs.map(() => 1), q0 = { level: 4, prefs: ['freeride'], ...o, relax: true, live: null };
+    const next = LF.map((f) => [...descend(G, f, q0, noise).res.keys()]);
     const reach = LF.map((f, i) => { const s = new Set([i]), q = [i]; while (q.length) for (const v of next[q.pop()]) if (!s.has(v)) { s.add(v); q.push(v); } return s.size; });
-    const c = LF.map((f, i) => ({ i, f, d: Math.hypot(f.pf[0] - p[0], f.pf[1] - p[1]), reach: reach[i] })).filter((x) => !x.f.down && x.f.len > 350 && x.f.l.type !== 'magic_carpet' && x.f.l.type !== 'rope_tow');
+    const inner = new Set();
+    LF.forEach((f, i) => { if (f.down || f.len < 500) return; for (const j of next[i]) { const g = LF[j]; if (!g.down && g.l !== f.l && g.af - f.af > 90 && Math.hypot(g.pf[0] - f.pf[0], g.pf[1] - f.pf[1]) < 7000) inner.add(j); } });
+    const main = (t) => t === 'gondola' || t === 'cable_car' || t === 'chair_lift' || t === 'mixed_lift';
+    const c = LF.map((f, i) => ({ i, f, d: Math.hypot(f.pf[0] - p[0], f.pf[1] - p[1]), reach: reach[i] })).filter((x) => !x.f.down && !inner.has(x.i) && x.f.len > 350 && x.f.l.type !== 'magic_carpet' && x.f.l.type !== 'rope_tow');
     const local = c.some((x) => x.d < 3500 && x.reach >= 5) ? 3500 : 12000; // erst die Lifte am Ort, sonst das nächste Gebiet
-    const near2 = c.filter((x) => x.d < local), big = Math.max(0, ...near2.map((x) => x.reach));
-    return near2.filter((x) => x.reach >= big * 0.9 && x.reach >= 2).sort((a, b) => a.d - b.d).slice(0, 12);
+    const big = Math.max(0, ...c.filter((x) => x.d < local).map((x) => x.reach));
+    const l = c.filter((x) => x.d < (o.wide || local) && x.reach >= big * 0.9 && x.reach >= 2), m = l.filter((x) => main(x.f.l.type) && x.f.len > 700);
+    return (m.length ? m : l).sort((a, b) => a.d - b.d).slice(0, 14);
   }
 
-  /* o: {level, hours, pref, breakMin, start (Lift-Id), seed}
+  /* o: {level, hours, prefs, breakMin, start (Lift-Id), seed, live, tips: [{c} oder {ref}]}
      Reichen die passenden Pisten nicht für die Zeit, sind kurze Stücke eine Stufe schwerer erlaubt (stat.over). */
+  /* Bergstationen, die alles im Umkreis von 3 km überragen: dort ist die Aussicht am weitesten */
+  function viewLifts(G) {
+    return G.view ||= new Set(G.LF.map((f, i) => i).filter((i) => { const f = G.LF[i]; return !f.down && f.at - f.af > 150 && G.LF.every((g, j) => g.down || g.at < f.at || (g.at === f.at && j >= i) || Math.hypot(g.pt[0] - f.pt[0], g.pt[1] - f.pt[1]) > 3000); }));
+  }
   function planSki(G, o) {
     const r = planOnce(G, o); if (o.level >= 4 || (r && r.time > 0.75 * (o.hours * 3600 - (o.breakMin || 0) * 60))) return r;
     const s = planOnce(G, { ...o, relax: true });
     return s && (!r || s.time > r.time * 1.3) ? s : r;
   }
   function planOnce(G, o) {
-    const { LF } = G, si = LF.findIndex((f) => f.l.id === o.start && !f.down); if (si < 0) return null;
-    const T = o.hours * 3600 - (o.breakMin || 0) * 60, S = LF[si], rnd = rng(o.seed || 1), pf = PREFS[o.pref];
+    const { LF } = G, si = LF.findIndex((f) => f.l.id === o.start && !f.down); if (si < 0 || liftSt(o, LF[si].l) === 'closed') return null;
+    const T = o.hours * 3600 - (o.breakMin || 0) * 60, S = LF[si], rnd = rng(o.seed || 1), pf = mixPrefs(o);
     const target = { p: S.pf, r: 300 };
     const V = o.seed > 1 ? 3 : 2, hops = LF.map(() => []), finish = LF.map(() => null);
     for (let v = 0; v < V; v++) {
@@ -159,12 +178,22 @@ const Planner = (() => {
         if (!finish[i]) { const m = Math.hypot(f.pt[0] - S.pf[0], f.pt[1] - S.pf[1]); if (m < 300) finish[i] = { nodes: [], segs: [], cells: [], dist: 0, time: m / 1.2 }; }
       });
     }
+    // Tipps und Aussichtspunkte an Bergstation und Abfahrt vormerken
+    const tipAt = new Map(), top = viewLifts(G);
+    const topMarks = LF.map((f, i) => (top.has(i) ? [VIEW + i] : []));
+    (o.tips || []).forEach((tp, i) => {
+      if (tp.ref) return G.pid.forEach((id, n) => { if (G.runs[id].r.ref === tp.ref && Math.hypot(G.P[n][0] - G.xy(tp.c)[0], G.P[n][1] - G.xy(tp.c)[1]) < 2500) tipAt.set(n, TIP + i); });
+      const q = G.xy(tp.c); G.P.forEach((x, n) => { if (Math.hypot(x[0] - q[0], x[1] - q[1]) < 180) tipAt.set(n, TIP + i); });
+      LF.forEach((f, n) => { if (Math.hypot(f.pt[0] - q[0], f.pt[1] - q[1]) < 250) topMarks[n].push(TIP + i); });
+    });
+    const mark = (p, i) => { const e = new Set(topMarks[i]); for (const n of p.nodes) if (tipAt.has(n)) e.add(tipAt.get(n)); if (e.size) p.cells = [...p.cells, ...e]; };
+    hops.forEach((h, i) => h.forEach(([, p]) => mark(p, i))); finish.forEach((p, i) => p && mark(p, i));
     // schnellster Rückweg von jeder Bergstation
     const ret = finish.map((q) => (q ? q.time : Infinity));
     for (let k = 0, ch = true; ch && k < 60; k++) { ch = false; for (let i = 0; i < LF.length; i++) for (const [j, p] of hops[i]) { const c = p.time + LF[j].time + ret[j]; if (c < ret[i] - 1) { ret[i] = c; ch = true; } } }
     if (ret[si] === Infinity) return null;
     const jitter = LF.map(() => (o.seed > 1 ? (rnd() - 0.5) * 1600 : 0));
-    const gain = (st, p) => { let s = 0; for (const [id, m] of p.segs) { const g = w[Math.floor(id / 4096)]; s += m * g * (st.seen.has(id) ? 0.12 : 1); } for (const c of p.cells) if (!st.cells.has(c)) s += pf.cell; return s - Math.max(0, p.time - p.dist / SKI_MS[o.level]) * 1.5; };
+    const gain = (st, p) => { let s = 0; for (const [id, m] of p.segs) { const g = w[Math.floor(id / 4096)]; s += m * g * (st.seen.has(id) ? 0.12 : 1); } for (const c of p.cells) if (!st.cells.has(c)) s += c >= VIEW ? pf.view : c >= TIP ? pf.tip : pf.cell; return s - Math.max(0, p.time - p.dist / SKI_MS[o.level]) * 1.5; };
     const w = G.runs.map((q) => pf.w[isFree(q.r) ? 4 : q.r.grade] || 0);
     const BK = 300, nb = Math.ceil(T * 1.1 / BK) + 1, buckets = Array.from({ length: nb }, () => []), ends = [];
     const first = { li: si, t: S.time, score: 0, used: new Map([[S.l.id, 1]]), seen: new Set(), cells: new Set(), prev: null, path: null };
@@ -181,7 +210,7 @@ const Planner = (() => {
         for (const [j, p] of hops[st.li]) {
           const f = LF[j], t = st.t + p.time + f.time; if (t + ret[j] > T * 1.04) continue;
           const u = st.used.get(f.l.id) || 0;
-          const pen = u * 900 * (1 + u) + (f.down ? 1500 : 0) + (f.l.type === 'magic_carpet' || f.l.type === 'rope_tow' ? 900 : 0);
+          const pen = u * 900 * (1 + u) + (f.down ? 1500 : 0) + (f.l.type === 'magic_carpet' || f.l.type === 'rope_tow' ? 900 : 0) + (liftSt(o, f.l) === 'unknown' ? 500 : 0);
           buckets[Math.floor(t / BK)].push({ li: j, t, score: st.score + gain(st, p) - pen + (u ? 0 : 150 + jitter[j]), prev: st, path: p });
         }
       }
@@ -194,19 +223,20 @@ const Planner = (() => {
 
   function assemble(G, chain, best, o) {
     const { LF, runs, L, A, pid, P } = G, ll = [], alts = [], steps = []; let d = 0, t = 0, last = null;
-    const stat = { lifts: 0, runM: 0, down: 0, up: 0, m: [0, 0, 0, 0, 0], maxGrade: 0, over: 0 };
+    const stat = { lifts: 0, runM: 0, down: 0, up: 0, m: [0, 0, 0, 0, 0], maxGrade: 0, over: 0, unk: 0 };
     const add = (c, a, p) => { if (last) { const m = Math.hypot(p[0] - last[0], p[1] - last[1]); if (m < 0.5) return; d += m; } ll.push(c); alts.push(a); last = p; };
+    const part = (r, m) => ({ id: r.id, label: r.ref || r.name || '', name: r.name, grade: r.grade, free: isFree(r), st: runSt(o, r), m });
     const ski = (path) => {
       if (!path) return; const t0 = t, d0 = d; let cur = null; const parts = [];
       path.nodes.forEach((x, i) => {
         const y = path.nodes[i - 1], same = i && pid[x] === pid[y];
-        if (same) { const m = Math.hypot(P[x][0] - P[y][0], P[x][1] - P[y][1]); if (!cur || cur.id !== pid[x]) parts.push(cur = { id: pid[x], m: 0 }); cur.m += m; const g = runs[pid[x]].r.grade; stat.m[g] += m; stat.runM += m; if (g > o.level) stat.over += m; stat.maxGrade = Math.max(stat.maxGrade, g); if (A[y] > A[x]) stat.down += A[y] - A[x]; }
+        if (same) { const m = Math.hypot(P[x][0] - P[y][0], P[x][1] - P[y][1]); if (!cur || cur.id !== pid[x]) parts.push(cur = { id: pid[x], m: 0 }); cur.m += m; const g = runs[pid[x]].r.grade; stat.m[g] += m; stat.runM += m; if (g > o.level) stat.over += m; if (runSt(o, runs[pid[x]].r) === 'unknown') stat.unk += m; stat.maxGrade = Math.max(stat.maxGrade, g); if (A[y] > A[x]) stat.down += A[y] - A[x]; }
         add(L[x], A[x], P[x]);
       });
       t += path.time;
       const list = []; // kurze Übergänge weglassen, gleiche Pisten zusammenfassen
-      for (const q of parts) { const r = runs[q.id].r, label = r.ref || r.name || ''; const p = list[list.length - 1]; if (p && p.label === label && p.grade === r.grade) p.m += q.m; else if (q.m >= 150) list.push({ label, name: r.name, grade: r.grade, free: isFree(r), m: q.m }); }
-      if (!list.length && parts.length) { const q = parts.reduce((a, b) => (b.m > a.m ? b : a)), r = runs[q.id].r; if (q.m > 60) list.push({ label: r.ref || r.name || '', name: r.name, grade: r.grade, free: isFree(r), m: q.m }); }
+      for (const q of parts) { const r = runs[q.id].r, label = r.ref || r.name || ''; const p = list[list.length - 1]; if (p && p.label === label && p.grade === r.grade && p.st === runSt(o, r)) p.m += q.m; else if (q.m >= 150) list.push(part(r, q.m)); }
+      if (!list.length && parts.length) { const q = parts.reduce((a, b) => (b.m > a.m ? b : a)), r = runs[q.id].r; if (q.m > 60) list.push(part(r, q.m)); }
       if (list.length) steps.push({ k: 'run', parts: list, m: path.dist, d0, t0, t1: t });
     };
     chain.forEach((s) => {
@@ -214,7 +244,7 @@ const Planner = (() => {
       add(f.from, f.af, f.pf); const d1 = d;
       for (let i = 1; i <= n; i++) { const q = i / n; add([f.from[0] + (f.to[0] - f.from[0]) * q, f.from[1] + (f.to[1] - f.from[1]) * q], f.af + (f.at - f.af) * q, [f.pf[0] + (f.pt[0] - f.pf[0]) * q, f.pf[1] + (f.pt[1] - f.pf[1]) * q]); }
       t += f.time; stat.lifts++; if (f.down) stat.down += f.af - f.at; else stat.up += f.at - f.af;
-      steps.push({ k: f.down ? 'dl' : 'lift', id: f.l.id, name: f.l.name, type: f.l.type, hm: Math.round(Math.abs(f.at - f.af)), d0: d1, t0, t1: t });
+      steps.push({ k: f.down ? 'dl' : 'lift', view: viewLifts(G).has(G.LF.indexOf(f)), id: f.l.id, st: liftSt(o, f.l), name: f.l.name, type: f.l.type, hm: Math.round(Math.abs(f.at - f.af)), d0: d1, t0, t1: t });
     });
     ski(best.fin);
     steps.forEach((s, i) => (s.d1 = i + 1 < steps.length ? steps[i + 1].d0 : d));
@@ -274,8 +304,8 @@ const Planner = (() => {
   /* o: wie planSki, dazu level2. huts: [{c, name}]. Liefert {a, b, meet} oder null. */
   function planGroups(G, o, huts) {
     const hs = huts.map((h) => ({ ...h, p: G.xy(h.c) })), T = o.hours * 3600 - (o.breakMin || 0) * 60;
-    const calm = (l) => (o.level !== o.level2 && l === Math.min(o.level, o.level2) && (o.pref === 'freeride' || o.pref === 'sport') ? 'explore' : o.pref); // die schwächere Gruppe fährt nicht die Vorlieben der stärkeren
-    const tries = (level, ks) => ks.map((k) => planSki(G, { ...o, level, pref: calm(level), seed: (o.seed - 1) * 6 + 1 + k })).filter(Boolean).map((r) => ({ r, s: stops(G, r, hs) }));
+    const calm = (l) => (o.level !== o.level2 && l === Math.min(o.level, o.level2) ? o.prefs.filter((p) => p !== 'freeride' && p !== 'sport') : o.prefs); // die schwächere Gruppe fährt nicht die Vorlieben der stärkeren
+    const tries = (level, ks) => ks.map((k) => planSki(G, { ...o, level, prefs: calm(level), seed: (o.seed - 1) * 6 + 1 + k })).filter(Boolean).map((r) => ({ r, s: stops(G, r, hs) }));
     let A = [], B = [], best = null;
     for (const ks of [[0, 1, 2], [3, 4, 5]]) { // erst wenige Runden, nur ohne Treffpunkt weitersuchen
       A = A.concat(tries(o.level, ks)); B = o.level === o.level2 ? A : B.concat(tries(o.level2, ks)); best = meetOf(A, B, T);
@@ -333,7 +363,7 @@ const Planner = (() => {
     for (let i = 0; i < P.length; i++) if (comp[i] < 0) { const c = size.length, q = [i]; comp[i] = c; let n = 0; while (q.length) { const u = q.pop(); n++; for (const e of out[u]) { const v = e.a === u ? e.b : e.a; if (comp[v] < 0) { comp[v] = c; q.push(v); } } } size.push(n); }
     return { xy, P, L, A, out, comp, size, grid };
   }
-  /* o: {area, level, hours, breakMin, pref: explore|easy|peak|hut, seed, pace}; pois: [{c,name,ele,type}] */
+  /* o: {area, level, hours, breakMin, prefs: explore|easy|peak|hut (mehrere möglich), seed, pace}; pois: [{c,name,ele,type}] */
   function planWalk(G, near, pois, o) {
     const { P, A, L, out } = G, s0 = G.xy(near), [vh, vu, vd] = WALK[o.area], T = (o.hours - (o.breakMin || 0) / 60) * (o.pace || 1), lvl = o.level, rnd = rng(o.seed || 1);
     const big = Math.max(...G.size), minSize = Math.min(150, big);
@@ -355,7 +385,7 @@ const Planner = (() => {
     }
     const sec = new Map(); // übrige Ziele gleichmäßig nach Richtung und Entfernung
     for (const [v, c] of D.c) if (c > T * 0.2 && c < T * 0.58 && out[v].length > 2) { const k = Math.floor((Math.atan2(P[v][1] - P[S][1], P[v][0] - P[S][0]) + Math.PI) * 4) * 10 + Math.floor(c / T * 12), r = rnd(); if (!(sec.get(k)?.[0] > r)) sec.set(k, [r, v]); }
-    const byPoi = cand.map((x) => [x, Math.abs(D.c.get(x[0]) - T * 0.42) - (x[1].type === o.pref ? 0.6 * T : 0) + rnd() * 0.15 * T]).sort((a, b) => a[1] - b[1]).slice(0, 45).map((x) => x[0]);
+    const byPoi = cand.map((x) => [x, Math.abs(D.c.get(x[0]) - T * 0.42) - (has(o, x[1].type) ? 0.6 * T : 0) + rnd() * 0.15 * T]).sort((a, b) => a[1] - b[1]).slice(0, 45).map((x) => x[0]);
     const targets = [...byPoi, ...[...sec.values()].slice(0, 50).map((x) => [x[1], null])];
     const poiAt = new Map(); for (const p of pois) if (p.node !== undefined) { const a = poiAt.get(p.node) || []; a.push(p); poiAt.set(p.node, a); }
     const res = [];
@@ -368,9 +398,9 @@ const Planner = (() => {
       let up = 0, ref = alts[0]; for (const a of alts) { if (a - ref >= 3) { up += a - ref; ref = a; } else if (ref - a >= 3) ref = a; }
       const ver = up / vu + up / vd, hz = m / 1000 / vh, h = Math.max(ver, hz) + Math.min(ver, hz) / 2;
       if (up > GAIN_MAX[lvl] || h > T * 1.2) continue;
-      const nice = [...hit].filter((p) => p.type === o.pref).length;
-      const score = Math.abs(h - T) / T * 6 + rep / m * 2.2 - Math.min(3, hit.size) * 0.12 - (nice ? 1.3 : 0) + (o.pref === 'easy' ? up / Math.max(1, m) * 14 : 0) + ((o.pref === 'peak' || o.pref === 'hut') && via?.type === o.pref ? -0.2 : 0);
-      res.push({ ll, alts, m, up: Math.round(up), h: h / (o.pace || 1), rep: rep / m, via: via || [...hit].sort((a, b) => (b.type === o.pref) - (a.type === o.pref) || (b.ele || 0) - (a.ele || 0))[0] || null, pois: [...hit], score, set: cnt, startOff: sd });
+      const wish = ['peak', 'hut'].filter((t) => has(o, t)), nice = wish.filter((t) => [...hit].some((p) => p.type === t)).length;
+      const score = Math.abs(h - T) / T * 6 + rep / m * 2.2 - Math.min(3, hit.size) * 0.12 - nice * 1.3 + (has(o, 'easy') ? up / Math.max(1, m) * 14 : 0) + (via && wish.includes(via.type) ? -0.2 : 0);
+      res.push({ ll, alts, m, up: Math.round(up), h: h / (o.pace || 1), rep: rep / m, via: via || [...hit].sort((a, b) => has(o, b.type) - has(o, a.type) || (b.ele || 0) - (a.ele || 0))[0] || null, pois: [...hit], score, set: cnt, startOff: sd });
     }
     res.sort((a, b) => a.score - b.score);
     const pick = []; for (const r of res) { if (pick.length >= 6) break; if (pick.every((q) => { let c = 0, tot = 0; for (const e of r.set) { tot += e.m; if (q.set.has(e)) c += e.m; } return c / tot < 0.6; })) pick.push(r); }
