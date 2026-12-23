@@ -167,3 +167,12 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 .mix i{display:block}
 .warn{background:#f59e0b22;border:1px solid #f59e0b66;border-radius:12px;padding:10px 12px;font-size:14px}
 .mk-num{width:24px;height:24px;border-radius:50%;background:#fff;color:#111;border:2px solid #111;font:800 12px/20px system-ui;text-align:center;box-shadow:0 1px 4px #0006}
+/* Ablauf einer Aufnahme */
+.flow{display:flex;flex-direction:column}
+.flow>div{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid #ffffff14}
+.flow i{font-style:normal;flex:none;width:24px;text-align:center}
+.flow .txt{flex:1;min-width:0;font-size:14px}
+.flow .txt>*{display:block}
+.flow .txt .mut{font-size:13px}
+.flow .ms{flex:none;white-space:nowrap}
+.flow .seg-pause{color:#fbbf24}
