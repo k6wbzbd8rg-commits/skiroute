@@ -67,18 +67,18 @@ const Status = (() => {
   }
 
   let index = null; const files = {};
-  const get = (u) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), 9000); return fetch(BASE + u, { signal: c.signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null).finally(() => clearTimeout(tm)); };
+  const get = (u) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), 9000); return fetch(new URL(u, BASE), { signal: c.signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null).finally(() => clearTimeout(tm)); };
   const cached = (u) => { const f = files[u]; if (f && Date.now() - f.t < 1800000) return f.p; const p = get(u); files[u] = { t: Date.now(), p }; p.then((d) => { if (!d) delete files[u]; }); return p; };
   /* Liefert {lift, run, at, sites, off} oder null; off = fast alles geschlossen (Saisonpause), wenn es für die Gegend keine brauchbare Meldung gibt */
   async function load(c, pistes, lifts) {
     index = await cached('json/index.json'); if (!index?.resorts) return null;
     const cos = Math.cos(c[1] * Math.PI / 180);
-    const near = index.resorts.filter((r) => r.details && r.location).map((r) => ({ r, d: Math.hypot((r.location.lon - c[0]) * cos, r.location.lat - c[1]) * 111 })).filter((x) => x.d < 16).sort((a, b) => a.d - b.d).slice(0, 4);
+    const near = index.resorts.filter((r) => r.details && r.location && new URL(r.details, BASE).origin === 'https://liftradar.eu').map((r) => ({ r, d: Math.hypot((r.location.lon - c[0]) * cos, r.location.lat - c[1]) * 111 })).filter((x) => x.d < 16).sort((a, b) => a.d - b.d).slice(0, 4);
     const got = (await Promise.all(near.map(async ({ r }) => { const d = await cached(r.details); return d?.lifts?.length && Date.now() - Date.parse(d.updated_at || d.fetched_at) < MAX_AGE ? { r, d } : null; }))).filter(Boolean);
     if (!got.length) return null;
     const m = match(got.map((x) => x.d), pistes, lifts); if (m.hit < 3) return null;
     const open = [...m.lift.values()].filter((x) => x === 'open').length;
-    return { lift: m.lift, run: m.run, off: open < m.lift.size * 0.15, at: Math.min(...got.map((x) => Date.parse(x.d.fetched_at))), sites: got.map(({ r }) => ({ name: r.name, url: SITES[r.id] || null })) };
+    return { lift: m.lift, run: m.run, off: open < m.lift.size * 0.15, at: Math.min(...got.map((x) => Date.parse(x.d.updated_at || x.d.fetched_at))), sites: got.map(({ r }) => ({ name: r.name, url: SITES[r.id] || null })) };
   }
   return { load, match };
 })();
