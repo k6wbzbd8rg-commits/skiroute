@@ -167,7 +167,24 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 .mix{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px}
 .mix i{display:block}
 .warn{background:#f59e0b22;border:1px solid #f59e0b66;border-radius:12px;padding:10px 12px;font-size:14px}
-.mk-num{width:24px;height:24px;border-radius:50%;background:#fff;color:#111;border:2px solid #111;font:800 12px/20px system-ui;text-align:center;box-shadow:0 1px 4px #0006}
+.warn.bad{background:#dc262622;border-color:#dc262699}
+.okbox{background:#16a34a22;border:1px solid #16a34a88;border-radius:12px;padding:10px 12px;font-size:14px}
+.shut{color:var(--red)}
+.steps li.tip{background:#ff1fc714;border-radius:12px;padding:10px 6px;border-bottom:0;margin:4px 0}
+.chips button:disabled{opacity:.5}
+.mk-tip{font-size:22px;line-height:1;filter:drop-shadow(0 1px 2px #000a)}
+.mk-num{width:24px;height:24px;border-radius:50%;background:#fff;color:#111;border:2px solid #ff1fc7;font:800 12px/20px system-ui;text-align:center;box-shadow:0 1px 4px #0006}
+
+/* Lawinenlage */
+.lawslot:empty{display:none}
+.law{border-radius:14px;padding:12px;background:var(--panel2);border:2px solid #64748b;display:flex;flex-direction:column;gap:8px;font-size:15px}
+.law.warn{border-color:#ff9900;background:#ff990026}
+.law.stop{border-color:#ff2d2d;background:#dc262640}
+.law.none{border-style:dashed;border-color:#f59e0b}
+.lawh{display:flex;gap:12px;align-items:center}
+.lawh b{display:block;font-weight:800;font-size:16px;line-height:1.25}
+.lawn{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:24px;font-weight:900}
+
 /* Ablauf einer Aufnahme */
 .flow{display:flex;flex-direction:column}
 .flow>*{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid #ffffff14}

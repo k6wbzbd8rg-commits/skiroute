@@ -110,6 +110,25 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     await page.waitForTimeout(900); if (process.env.SHOTS) { await page.evaluate(() => setSheet(2)); await page.waitForTimeout(500); await page.screenshot({ path: process.env.SHOTS + '/detail.png' }); }
     const g2 = await gpxOf('#dGpx'); check('GPX einer Route', (await valid(g2.xml)) === n && !g2.xml.includes('<time>'), g2.name);
   } else check('GPX vorhanden', false);
+
+  /* Route für mich: Einstieg im Tal, mehrere Vorlieben, nur offene Lifte, PDF */
+  const plan = (prefs) => page.evaluate(async (prefs) => {
+    closeDialog(); area = 'ski'; planQ = { area, place: { name: 'SkiWelt', c: SKI_AREAS.find((a) => a[0] === 'SkiWelt')[1] }, level: 2, hours: 5, prefs, start: null, seed: 1, starts: null };
+    selected = null; await runPlan(); return selected && { towns: planQ.starts.map((s) => s.town), lifts: selected.steps.filter((s) => s.k !== 'run').map((s) => s.name), info: openInfo(selected), tips: selected.tips.length, brk: selected.brk };
+  }, prefs);
+  const p1 = await plan(['explore', 'sport', 'hut']);
+  check('SkiWelt: Einstiege im Tal', ['Söll', 'Scheffau', 'Ellmau', 'Going', 'Brixen', 'Westendorf'].every((x) => p1.towns.includes(x)), p1.towns.join(', '));
+  check('Vorlieben kombiniert: Pause und Tipp', p1.brk && p1.tips > 0);
+  check('Ohne Meldung: deutlicher Hinweis', p1.info[0] === 'warn' && !(await page.$('.okbox')));
+  const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#pPdf')]), raw = fs.readFileSync(await pdf.path());
+  check('PDF der Route', raw.subarray(0, 5).toString() === '%PDF-' && raw.length > 50000 && raw.includes('%%EOF'), pdf.suggestedFilename());
+  const shut = p1.lifts[2], json = { headers: { 'access-control-allow-origin': '*' } };
+  const names = await page.evaluate(() => planNet.ls.filter((l) => l.name).map((l) => l.name));
+  await ctx.route('https://liftradar.eu/json/**', (r) => r.fulfill({ ...json, json: r.request().url().endsWith('index.json')
+    ? { resorts: [{ id: 'skiwelt', name: 'SkiWelt', location: { lat: 47.47, lon: 12.22 }, details: 'json/at/skiwelt.details.json' }] }
+    : { fetched_at: new Date().toISOString(), lifts: names.map((name) => ({ ref: null, name, status: name === shut ? 'closed' : 'open' })), slopes: [] } }));
+  const p2 = await plan(['explore', 'sport', 'hut']);
+  check('Geschlossener Lift wird gemieden', !!p2 && !p2.lifts.includes(shut) && !p2.lifts.some((l) => /undefined/.test(l)), shut);
   check('Keine Fehler in der Seite', !errors.length, errors.join(' | '));
   await browser.close(); server.close(); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
