@@ -885,7 +885,7 @@ const bindGpx = (r) => { $('dGpx').onclick = () => saveGpx(title(r), r.ll.map((p
 /* ---------- Logbuch ---------- */
 function renderLog() {
   const tours = store.get('sr.tours', []);
-  const year = new Date().getFullYear(), season = tours.filter((x) => new Date(x.date).getFullYear() >= year - (new Date().getMonth() < 6 ? 1 : 0));
+  const today = new Date(), from = new Date(today.getFullYear() - (today.getMonth() < 8 ? 1 : 0), 8, 1), season = tours.filter((x) => x.date >= from); // Saison ab September
   const by = {}; for (const x of season) { const s = by[x.area] ||= { n: 0, up: 0, dist: 0, dur: 0, runs: 0, vmax: 0 }; s.n++; s.up += x.up; s.dist += x.dist; s.dur += x.dur; s.runs += x.runs || 0; s.vmax = Math.max(s.vmax, x.vmax || 0); }
   const tot = season.reduce((a, x) => ({ up: a.up + x.up, dist: a.dist + x.dist, dur: a.dur + x.dur, days: a.days.add(new Date(x.date).toDateString()) }), { up: 0, dist: 0, dur: 0, days: new Set() });
   $('pLog').innerHTML = `<div class="inner">
@@ -903,8 +903,8 @@ function renderLog() {
 function openTour(tour) {
   const { x } = tourData(tour);
   openDialog(`<h2>${esc(x.name)}</h2>${tourStats(x)}${tourTimeline(x)}
-    ${x.pts.length > 1 ? `<button class="btn wide" id="dMap">${t('tourOnMap')}</button>` : ''}<button class="btn alt wide" id="dClose">${t('close')}</button>`);
-  $('dClose').onclick = closeDialog; bindFlow(tour);
+    ${x.pts.length > 1 ? `<button class="btn wide" id="dMap">${t('tourOnMap')}</button><p class="hint">✂ ${t('trimWhere')}</p>` : ''}<button class="btn alt wide" id="dClose">${t('close')}</button><button class="btn alt wide" id="dDel">${t('tourDelete')}</button>`);
+  $('dClose').onclick = closeDialog; bindFlow(tour); bindDelete($('dDel'), tour.id);
   if ($('dMap')) $('dMap').onclick = () => openReplay(tour);
 }
 function levelCards() {

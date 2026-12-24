@@ -72,6 +72,24 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   await page.evaluate(() => { const l = store.get('sr.tours', []); for (const k of ['segs', 'pauseMs', 'runMs', 'liftMs']) delete l[0][k]; store.set('sr.tours', l); showTab('log'); });
   await page.locator('#pLog [data-t]').first().click(); check('Ältere Aufnahme wird nachgerechnet', await page.isVisible('.flow .seg-pause')); await page.click('#dClose');
 
+  /* Stoppen vergessen: Skitag kürzen, dann löschen */
+  await start(); await drive([[1400, 1900, 420], [1900, 1400, 200], [1400, 1900, 420], [1900, 1400, 200]]);
+  const tEnd = await page.evaluate(() => rec.testT);
+  await page.evaluate(async () => { let t = rec.testT, lat = rec.testLat; for (let s = 0; s < 900; s += 5) { t += 5000; lat += 0.0009; await onPos({ coords: { longitude: 10.3, latitude: lat, accuracy: 5 }, timestamp: t }, 1400 - s / 5); } }); // Heimfahrt mit 72 km/h
+  await page.click('#rStop'); await page.waitForSelector('#dMap');
+  const long = await page.evaluate(() => store.get('sr.tours', [])[0]); await page.click('#dMap');
+  await page.evaluate((tEnd) => { const P = replay.legs[0].pts; replay.tap(P.findLast((p) => p.t <= tEnd).c); }, tEnd);
+  if (process.env.SHOTS) { await page.locator('#rpCutB').scrollIntoViewIfNeeded(); await page.waitForFunction(() => !map.isMoving()); await page.screenshot({ path: process.env.SHOTS + '/trim1.png' }); }
+  await page.click('#rpCutB'); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/trim2.png' });
+  await page.click('#dTrim'); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/trim3.png' });
+  tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
+  check('Kürzen: Skitag bleibt, Heimfahrt weg', tour.id === long.id && tour.runs === 2 && tour.lifts === 2 && Math.abs(tour.up - 1000) < 40 && Math.abs(tour.down - 1000) < 40 && Math.abs(tour.dur - 1255000) < 40000, `${tour.runs}/${tour.lifts}, ↑${tour.up} ↓${tour.down}, ${Math.round(tour.dur / 60000)} min`);
+  check('Kürzen: Tempo und Strecke ohne Heimfahrt', long.vmax * 3.6 > 60 && tour.vmax * 3.6 < 30 && tour.dist < 6500, `${(long.vmax * 3.6).toFixed(0)} → ${(tour.vmax * 3.6).toFixed(0)} km/h, ${long.dist} → ${tour.dist} m`);
+  check('Kürzen: Anfang weg', await page.evaluate(() => { const x = store.get('sr.tours', [])[0], lift = x.segs.find((s) => s.k === 'run').t1, y = trimTour(x, x.pts.findIndex((p) => p[3] >= lift), x.pts.length - 1); return y.runs === 1 && y.lifts === 1 && y.date === y.pts[0][3] && y.dur < x.dur; }));
+  await page.click('#dDel'); check('Löschen fragt nach', await page.evaluate((id) => store.get('sr.tours', []).some((x) => x.id === id), tour.id));
+  await page.click('#dDel'); check('Tour gelöscht', await page.evaluate((id) => $('dlg').hidden && !store.get('sr.tours', []).some((x) => x.id === id), tour.id));
+  check('Saison ab September', await page.evaluate(() => { const l = store.get('sr.tours', []), d = new Date(), y = d.getFullYear() - (d.getMonth() < 8 ? 1 : 0), txt = () => { renderLog(); return $('pLog').querySelector('.stats').textContent; }, a = txt(); store.set('sr.tours', [...l, { ...l[0], id: 'frueher', date: +new Date(y, 7, 20) }]); const b = txt(); store.set('sr.tours', l); renderLog(); return a === b; }));
+
   /* Seite bricht mitten in der Aufnahme ab */
   const before = await page.evaluate(() => store.get('sr.tours', []).length);
   await start(); await drive([[1400, 1900, 420], [1900, 1600, 120]]);

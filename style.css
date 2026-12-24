@@ -212,3 +212,4 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 .speedpin::after{content:'';position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:7px solid transparent;border-top-color:#fff;border-bottom:0}
 .stat b small{font-size:.66em;font-weight:700}
 .replay .leg2 i{box-shadow:0 0 0 1px #ffffff59}
+.trim{border-top:1px solid var(--line,#ffffff22);padding-top:12px}
