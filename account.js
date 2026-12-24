@@ -110,46 +110,66 @@ async function syncSettings(S) {
     if (snapOf(next) !== snapOf(remote.data)) push = next;
   }
   if (!push) return;
-  const rev = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const rev = newRev();
   await my('/rest/v1/settings?on_conflict=user_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: { user_id: S.uid, data: push, rev, updated_at: new Date().toISOString() } });
   S.rev = rev; S.snap = snapOf(push);
 }
-async function cloudIds() { // der Server liefert höchstens 1000 Zeilen auf einmal
-  const ids = [];
-  for (;;) { const page = await my(`/rest/v1/tours?select=id&order=id&limit=500&offset=${ids.length}`); ids.push(...page.map((x) => x.id)); if (page.length < 500) return ids; }
+async function cloudRows() { // der Server liefert höchstens 1000 Zeilen auf einmal
+  const rows = [];
+  for (;;) { const page = await my(`/rest/v1/tours?select=id,rev,deleted&order=id&limit=500&offset=${rows.length}`); rows.push(...page); if (page.length < 500) return rows; }
 }
-const goodTour = (x) => x && typeof x.id === 'string' && /^[\w-]{1,40}$/.test(x.id) && AREAS[x.area] && Array.isArray(x.pts) && Number.isFinite(x.date);
+const goodId = (id) => typeof id === 'string' && /^[\w-]{1,40}$/.test(id);
+const goodTour = (x) => x && goodId(x.id) && AREAS[x.area] && Array.isArray(x.pts) && Number.isFinite(x.date);
+const newRev = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+/* Geänderte und gelöschte Touren merken, bis das Konto sie bestätigt hat. Nur ausdrücklich Gelöschtes verschwindet online:
+   Fehlt eine Tour bloß auf dem Gerät, wird sie wieder heruntergeladen. Nach jedem Kürzen oder Löschen aufrufen. */
+const queued = () => store.get('sr.edits', {});
+function noteEdit(id, what) { if (!session()) return; store.set('sr.edits', { ...queued(), [id]: { what, at: newRev() } }); syncSoon(500); }
+const tourChanged = (id) => noteEdit(id, 'edit'), tourDeleted = (id) => noteEdit(id, 'del');
+function editDone(id, e) { const q = queued(); if (q[id]?.at === e.at) { delete q[id]; store.set('sr.edits', q); } } // inzwischen nochmal geändert: bleibt in der Liste
+const localTour = (id) => store.get('sr.tours', []).find((x) => x.id === id);
+function dropTours(ids) { const l = store.get('sr.tours', []), k = l.filter((x) => !ids.has(x.id)); if (k.length < l.length) store.set('sr.tours', k); }
 async function syncTours(S) {
-  const ids = new Set(await cloudIds()); let failed = 0;
+  const same = () => { if (session()?.uid !== S.uid) throw new CloudError(401, 'signed_out'); };
+  const remote = new Map((await cloudRows()).map((r) => [r.id, r])); let failed = 0;
+  const known = (id, rev, deleted = false) => { remote.set(id, { id, rev, deleted }); if (deleted) delete S.revs[id]; else S.revs[id] = rev; store.set('sr.sync', S); };
+  const put = async (id, data, deleted, prefer) => {
+    same(); const rev = newRev();
+    await my('/rest/v1/tours?on_conflict=user_id,id', { method: 'POST', headers: { Prefer: `resolution=${prefer}-duplicates,return=minimal` }, body: { user_id: S.uid, id, data, rev, deleted } });
+    same(); known(id, rev, deleted);
+  };
+  const attempt = async (fn) => { try { await fn(); return true; } catch (e) { if (![400, 409, 413].includes(e.status)) throw e; failed++; return false; } }; // nur diese eine Tour passt nicht
+
+  for (const [id, e] of Object.entries(queued())) { // eigene Änderungen zuerst
+    const x = localTour(id), gone = remote.get(id)?.deleted;
+    if (e.what === 'del' ? !gone : x && !gone) { if (!(await attempt(() => put(id, e.what === 'del' ? {} : x, e.what === 'del', 'merge')))) continue; }
+    editDone(id, e);
+  }
   for (const { id } of store.get('sr.tours', [])) { // erst hochladen, dann herunterladen: Bei vollem Speicher werden alte Linien gröber
-    if (ids.has(id)) continue;
-    const x = store.get('sr.tours', []).find((y) => y.id === id); if (!x) continue;
-    if (session()?.uid !== S.uid) throw new CloudError(401, 'signed_out');
-    try {
-      await my('/rest/v1/tours?on_conflict=user_id,id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: { user_id: S.uid, id, data: x } });
-      ids.add(id);
-    } catch (e) { if (e.status === 400 || e.status === 409 || e.status === 413) failed++; else throw e; } // nur diese eine Tour passt nicht
+    const x = localTour(id); if (x && !remote.has(id) && !queued()[id]) await attempt(() => put(id, x, false, 'ignore'));
   }
-  const have = new Set(store.get('sr.tours', []).map((x) => x.id)), missing = [...ids].filter((id) => !have.has(id) && /^[\w-]{1,40}$/.test(id));
-  for (let i = 0; i < missing.length; i += 10) {
-    const rows = await my(`/rest/v1/tours?select=data&id=in.(${missing.slice(i, i + 10).join(',')})`);
-    if (session()?.uid !== S.uid) throw new CloudError(401, 'signed_out');
-    const now = store.get('sr.tours', []), here = new Set(now.map((x) => x.id));
-    const add = rows.map((r) => r.data).filter((x) => goodTour(x) && !here.has(x.id)); if (!add.length) continue;
-    if (!saveTours([...now, ...add].sort((a, b) => b.date - a.date))) throw new CloudError(0, 'storage_full');
+  same(); dropTours(new Set([...remote.values()].filter((r) => r.deleted).map((r) => r.id))); // auf einem anderen Gerät gelöscht
+  const here = new Set(store.get('sr.tours', []).map((x) => x.id));
+  const need = [...remote.values()].filter((r) => !r.deleted && goodId(r.id) && (!here.has(r.id) || S.revs[r.id] !== r.rev) && !queued()[r.id]).map((r) => r.id);
+  for (let i = 0; i < need.length; i += 10) {
+    const rows = await my(`/rest/v1/tours?select=data,rev&deleted=is.false&id=in.(${need.slice(i, i + 10).join(',')})`); same();
+    const q = queued(), add = new Map(rows.filter((r) => goodTour(r.data) && !q[r.data.id]).map((r) => [r.data.id, r])); if (!add.size) continue;
+    const list = [...store.get('sr.tours', []).filter((x) => !add.has(x.id)), ...[...add.values()].map((r) => r.data)].sort((a, b) => b.date - a.date);
+    if (!saveTours(list)) throw new CloudError(0, 'storage_full');
+    for (const [id, r] of add) known(id, r.rev);
   }
-  S.ids = [...ids]; return { ids, failed };
+  return { n: [...remote.values()].filter((r) => !r.deleted).length, failed };
 }
 let syncing = null, syncLater = null, sync = { state: '', n: 0, failed: 0 };
 function syncNow() { return syncing ||= runSync().finally(() => { syncing = null; }); }
 async function runSync() {
   const s = session(); if (!s || s.dead) { sync = { state: s ? 'dead' : '' }; drawAccount(); return false; }
-  const old = store.get('sr.sync', null), S = old?.uid === s.uid ? old : { uid: s.uid, ids: [] };
+  const old = store.get('sr.sync', null), S = old?.uid === s.uid ? old : { uid: s.uid, revs: {} };
   sync = { state: 'busy' }; drawAccount();
   try {
     const r = await syncTours(S); await syncSettings(S);
     if (session()?.uid !== S.uid) return false;
-    store.set('sr.sync', S); sync = { state: r.failed ? 'part' : 'ok', n: r.ids.size, failed: r.failed };
+    store.set('sr.sync', S); sync = { state: r.failed ? 'part' : 'ok', n: r.n, failed: r.failed };
   } catch (e) {
     if (!(e instanceof CloudError)) console.warn('Abgleich:', e);
     sync = { state: session()?.dead ? 'dead' : 'err' };
@@ -157,7 +177,7 @@ async function runSync() {
   drawAccount(); if (tabNow === 'log' && $('pLog').contains(document.activeElement) === false) renderLog();
   return sync.state === 'ok';
 }
-function syncSoon(ms = 3000) { if (!session()) return; clearTimeout(syncLater); syncLater = setTimeout(syncNow, ms); }
+function syncSoon(ms = 3000) { if (!session()) return; clearTimeout(syncLater); syncLater = setTimeout(async () => { if (syncing) await syncing; syncNow(); }, ms); } // ein laufender Abgleich kennt die neue Änderung noch nicht
 
 /* ---------- Anmelden ---------- */
 const legalLink = () => `<a href="rechtliches.html" target="_blank" rel="noopener">${t('acLegal')}</a>`;
@@ -207,10 +227,10 @@ function codeDialog(email, done) {
 /* Meldet sich auf demselben Handy jemand anderes an, gehören die gesicherten Touren weiter dem alten Konto */
 function leaveOther(uid) {
   const S = store.get('sr.sync', null); if (!uid || !S || S.uid === uid) return;
-  const ids = new Set(S.ids); store.set('sr.tours', store.get('sr.tours', []).filter((x) => !ids.has(x.id)));
+  dropTours(new Set(Object.keys(S.revs)));
   dropSettings(); profile = Object.assign({}, DEFAULT_PROFILE, store.get('sr.profile', {})); profile.levels = { ...DEFAULT_PROFILE.levels };
 }
-function dropSettings() { const { geo } = profile; store.set('sr.profile', { onboarded: true, area: profile.area, geo }); for (const k of [...SHARED, 'sr.sync']) store.del(k); }
+function dropSettings() { const { geo } = profile; store.set('sr.profile', { onboarded: true, area: profile.area, geo }); for (const k of [...SHARED, 'sr.sync', 'sr.edits']) store.del(k); }
 
 /* ---------- Abmelden und Konto löschen ---------- */
 function ask(title, text, ok, red, run) {
@@ -219,8 +239,8 @@ function ask(title, text, ok, red, run) {
 }
 async function logout() {
   if (syncing) await syncing;
-  const ok = await syncNow(), ids = new Set(store.get('sr.sync', null)?.ids || []);
-  if (!ok || rec || !store.get('sr.tours', []).every((x) => ids.has(x.id))) return toast(t(rec ? 'acRec' : 'acLogoutNo'), 6000);
+  const ok = await syncNow(), revs = store.get('sr.sync', null)?.revs || {};
+  if (!ok || rec || !store.get('sr.tours', []).every((x) => revs[x.id]) || Object.keys(queued()).length) return toast(t(rec ? 'acRec' : 'acLogoutNo'), 6000);
   clearTimeout(syncLater); const at = session()?.at;
   store.del('sr.session'); store.del('sr.tours'); store.del('sr.plan'); dropSettings();
   await cloud('/auth/v1/logout?scope=local', { method: 'POST', token: at }).catch(() => {}); // auf dem Handy ist die Anmeldung schon weg
@@ -229,7 +249,7 @@ async function logout() {
 async function deleteAccount() {
   if (syncing) await syncing;
   try { await my('/rest/v1/rpc/delete_account', { method: 'POST', body: {} }); } catch { return toast(t('acOffline'), 6000); }
-  clearTimeout(syncLater); store.del('sr.session'); store.del('sr.sync'); sync = { state: '' };
+  clearTimeout(syncLater); store.del('sr.session'); store.del('sr.sync'); store.del('sr.edits'); sync = { state: '' };
   closeDialog(); renderProfile(); toast(t('acDeleted'), 6000);
 }
 

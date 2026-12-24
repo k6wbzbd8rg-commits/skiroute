@@ -39,7 +39,7 @@ async function supa(m, u, h, body) {
     const tab = p.split('/').pop();
     if (m === 'GET') {
       const ids = /^in\.\((.*)\)$/.exec(g.get('id') || '');
-      sql = `select coalesce(json_agg(x), '[]') from (select ${g.get('select')} from public.${tab} ${ids ? `where id in (${ids[1].split(',').map(q)})` : ''} ${g.get('order') ? 'order by ' + g.get('order') : ''} ${g.get('limit') ? `limit ${+g.get('limit')} offset ${+g.get('offset')}` : 'limit 1000'}) x;`;
+      sql = `select coalesce(json_agg(x), '[]') from (select ${g.get('select')} from public.${tab} ${ids ? `where id in (${ids[1].split(',').map(q)}) ${g.get('deleted') === 'is.false' ? 'and deleted is false' : ''}` : ''} ${g.get('order') ? 'order by ' + g.get('order') : ''} ${g.get('limit') ? `limit ${+g.get('limit')} offset ${+g.get('offset')}` : 'limit 1000'}) x;`;
     } else {
       const cols = Object.keys(body), keys = g.get('on_conflict');
       sql = `insert into public.${tab}(${cols}) select ${cols} from json_populate_record(null::public.${tab}, ${q(JSON.stringify(body))}) on conflict (${keys}) do ${/merge/.test(h.prefer) ? 'update set ' + cols.map((c) => `${c} = excluded.${c}`) : 'nothing'};`;
@@ -117,6 +117,26 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   offline = false; await b.evaluate(() => syncNow());
   await a.evaluate(() => { store.set('sr.hazards', [{ k: 'other', c: [10, 47], at: 5 }]); return syncNow(); });
   check('Beide Handys gleich, beide Änderungen da', (await ids(a)) === 't3,t2,t1' && await a.evaluate(() => profile.name === 'Neu' || profile.levels.ski === 3) && (await count("select count(*) from settings where data ? 'sr.hazards'")) === 1);
+
+  /* Kürzen und Löschen gelten auch im Konto und auf dem anderen Handy */
+  await b.evaluate(() => syncNow());
+  offline = true;
+  await b.evaluate(async ([k, d]) => { const l = [d, k, ...store.get('sr.tours', [])]; saveTours(l); await syncNow(); }, [mk('k1', 20, 5), mk('d1', 20, 6)]);
+  offline = false; await b.evaluate(() => syncNow()); await a.evaluate(() => syncNow());
+  check('Beide neuen Touren auf beiden Handys', (await ids(a)).startsWith('d1,k1,'));
+  offline = true;
+  await b.evaluate(async () => { const l = store.get('sr.tours', []).filter((x) => x.id !== 'd1'), k = l.find((x) => x.id === 'k1'); k.pts = k.pts.slice(0, 5); saveTours(l); tourChanged('k1'); tourDeleted('d1'); await syncNow(); });
+  check('Ohne Netz gemerkt', await b.evaluate(() => Object.keys(queued()).length === 2));
+  offline = false; await b.evaluate(() => syncNow());
+  const k1 = (page) => page.evaluate(() => store.get('sr.tours', []).find((x) => x.id === 'k1').pts.length);
+  check('Gelöschte Tour kommt nicht zurück, Inhalt online weg', !(await ids(b)).includes('d1') && (await psql("select data::text || deleted from tours where id='d1'")) === '{}true');
+  check('Gekürzte Tour online gekürzt', (await count("select jsonb_array_length(data->'pts') from tours where id='k1'")) === 5 && (await k1(b)) === 5 && await b.evaluate(() => !Object.keys(queued()).length));
+  await a.evaluate(() => syncNow());
+  check('Anderes Handy übernimmt beides', !(await ids(a)).includes('d1') && (await k1(a)) === 5);
+  await a.evaluate(() => { store.set('sr.tours', store.get('sr.tours', []).filter((x) => x.id !== 'k1')); return syncNow(); });
+  check('Nur auf dem Gerät verlorene Tour kommt zurück', (await ids(a)).startsWith('k1,') && (await count("select count(*) from tours where id='k1' and not deleted")) === 1);
+  await a.evaluate(() => { dropTours(new Set(['k1'])); tourDeleted('k1'); return syncNow(); }); await psql("delete from tours where id in ('k1','d1')"); // aufräumen für die nächsten Prüfungen
+  await a.evaluate(() => syncNow()); await b.evaluate(() => { dropTours(new Set(['k1'])); return syncNow(); });
 
   /* Abgelaufener Zugang wird erneuert, auch bei zwei Anfragen gleichzeitig nur einmal */
   access.clear(); const before = refreshes;

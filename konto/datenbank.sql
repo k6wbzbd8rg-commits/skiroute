@@ -8,6 +8,9 @@ create table if not exists public.tours (
   created_at timestamptz not null default now(),
   primary key (user_id, id)
 );
+-- rev: ändert sich mit jeder Änderung. deleted: Tour gelöscht, der Inhalt ist dann leer, andere Geräte erfahren davon.
+alter table public.tours add column if not exists rev text not null default '';
+alter table public.tours add column if not exists deleted boolean not null default false;
 
 -- Profil und Meldungen: eine Zeile je Konto
 create table if not exists public.settings (
@@ -22,13 +25,15 @@ alter table public.tours enable row level security;
 alter table public.settings enable row level security;
 
 revoke all on public.tours, public.settings from anon, authenticated;
-grant select, insert on public.tours to authenticated;
+grant select, insert, update on public.tours to authenticated;
 grant select, insert, update on public.settings to authenticated;
 
 drop policy if exists "eigene Touren lesen" on public.tours;
 create policy "eigene Touren lesen" on public.tours for select to authenticated using ((select auth.uid()) = user_id);
 drop policy if exists "eigene Touren anlegen" on public.tours;
 create policy "eigene Touren anlegen" on public.tours for insert to authenticated with check ((select auth.uid()) = user_id);
+drop policy if exists "eigene Touren ändern" on public.tours;
+create policy "eigene Touren ändern" on public.tours for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
 drop policy if exists "eigenes Profil lesen" on public.settings;
 create policy "eigenes Profil lesen" on public.settings for select to authenticated using ((select auth.uid()) = user_id);
