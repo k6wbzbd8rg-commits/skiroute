@@ -1,8 +1,8 @@
 'use strict';
-/* Öffnungsstatus von Liften und Pisten. Quelle: LiftRadar (liftradar.eu, CC BY 4.0), dreimal täglich aus den Meldungen der Skigebiete.
+/* Öffnungsstatus von Liften und Pisten. Quelle: LiftRadar (liftradar.eu, CC BY 4.0), etwa dreimal täglich aus den Meldungen der Skigebiete.
    Die Zuordnung zu den OpenStreetMap-Daten läuft über Pistennummer, Schwierigkeit und Name. Was sich nicht eindeutig zuordnen lässt, bleibt „unbekannt“. */
 const Status = (() => {
-  const BASE = 'https://liftradar.eu/', MAX_AGE = 30 * 3600000;
+  const BASE = 'https://liftradar.eu/', HOUR = 3600000, MAX_AGE = 30 * HOUR;
   const SITES = { // Seite des Skigebiets zum Nachprüfen
     skiwelt: 'https://www.skiwelt.at/', kitzbuehel: 'https://www.kitzski.at/', 'ischgl-silvretta-arena': 'https://www.ischgl.com/', mayrhofen: 'https://www.mayrhofner-bergbahnen.com/', 'zillertal-arena': 'https://www.zillertalarena.com/',
     'skicircus-saalbach': 'https://www.saalbach.com/', soelden: 'https://www.soelden.com/', 'serfaus-fiss-ladis': 'https://www.serfaus-fiss-ladis.at/',
@@ -61,25 +61,38 @@ const Status = (() => {
         got.push(agree(l));
       }
       if (!refs.length && k.s) { let l = best(k, S).out; const d = l.filter((x) => x.difficulty === DIFF[r.osm]); if (d.length) l = d; if (l.length) got.push(agree(l)); }
-      if (got.length) { const s = got.includes('open') ? 'open' : got.every((x) => x === 'closed') ? 'closed' : null; if (s) run.set(r.id, s); }
+      // widersprüchliche Teilstücke bleiben „unbekannt“
+      if (got.length && got[0] && got.every((x) => x === got[0])) run.set(r.id, got[0]);
     }
     return { lift, run, hit: lift.size };
   }
 
   let index = null; const files = {};
   const get = (u) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), 9000); return fetch(new URL(u, BASE), { signal: c.signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null).finally(() => clearTimeout(tm)); };
-  const cached = (u) => { const f = files[u]; if (f && Date.now() - f.t < 1800000) return f.p; const p = get(u); files[u] = { t: Date.now(), p }; p.then((d) => { if (!d) delete files[u]; }); return p; };
+  const cached = (u) => { const f = files[u]; if (f && Date.now() - f.t < HOUR) return f.p; const p = get(u); files[u] = { t: Date.now(), p }; p.then((d) => { if (!d) delete files[u]; }); return p; };
+  /* Gilt eine Meldung noch? Ab 10 Uhr (Alpenzeit) muss sie von heute sein, davor zählt auch die letzte von gestern. LiftRadar liest gegen 8:20, 9:40 und 13:40 Uhr. */
+  const wall = (ms) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(ms).map((x) => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, h: +p.hour }; };
+  function current(iso, now = Date.now()) { const ms = Date.parse(iso); if (!Number.isFinite(ms) || now - ms > 24 * HOUR) return false; const n = wall(now); return wall(ms).day === n.day || n.h < 10; }
+  const usable = (d) => !!d && current(d.fetched_at) && !(d.updated_at && !(Date.now() - Date.parse(d.updated_at) < MAX_AGE));
+  const distKm = (r, c) => Math.hypot((r.location.lon - c[0]) * Math.cos(c[1] * Math.PI / 180), r.location.lat - c[1]) * 111;
+  const hasDetails = (r) => { try { return !!r.details && new URL(r.details, BASE).origin === new URL(BASE).origin; } catch { return false; } };
+  /* Nächstes Skigebiet: {r: Eintrag mit Summen und Schnee, d: einzelne Lifte und Pisten oder null, ok: Summen sind von heute}; null = kein Gebiet in der Nähe gemeldet */
+  async function area(c) {
+    index = await cached('json/index.json');
+    const r = (index?.resorts || []).filter((x) => x.location).map((x) => ({ x, d: distKm(x, c) })).filter((x) => x.d < 12).sort((a, b) => a.d - b.d)[0]?.x; if (!r) return null;
+    const d = hasDetails(r) ? await cached(r.details) : null;
+    return { r, d: usable(d) && (d.lifts?.length || d.slopes?.length) ? d : null, ok: current(r.checked_at) };
+  }
   /* Liefert {lift, run, at, sites, off} oder null; off = fast alles geschlossen (Saisonpause), wenn es für die Gegend keine brauchbare Meldung gibt */
   async function load(c, pistes, lifts) {
     index = await cached('json/index.json'); if (!index?.resorts) return null;
-    const cos = Math.cos(c[1] * Math.PI / 180);
-    const near = index.resorts.filter((r) => r.details && r.location && new URL(r.details, BASE).origin === 'https://liftradar.eu').map((r) => ({ r, d: Math.hypot((r.location.lon - c[0]) * cos, r.location.lat - c[1]) * 111 })).filter((x) => x.d < 16).sort((a, b) => a.d - b.d).slice(0, 4);
-    const got = (await Promise.all(near.map(async ({ r }) => { const d = await cached(r.details); return d?.lifts?.length && Date.now() - Date.parse(d.updated_at || d.fetched_at) < MAX_AGE ? { r, d } : null; }))).filter(Boolean);
+    const near = index.resorts.filter((r) => r.location && hasDetails(r)).map((r) => ({ r, d: distKm(r, c) })).filter((x) => x.d < 16).sort((a, b) => a.d - b.d).slice(0, 4);
+    const got = (await Promise.all(near.map(async ({ r }) => { const d = await cached(r.details); return d?.lifts?.length && usable(d) ? { r, d } : null; }))).filter(Boolean);
     if (!got.length) return null;
-    const m = match(got.map((x) => x.d), pistes, lifts); if (m.hit < 3) return null;
+    const m = match(got.map((x) => x.d), pistes, lifts); if (m.hit < Math.min(3, got.reduce((n, x) => n + x.d.lifts.length, 0))) return null; // kleine Gebiete haben oft nur ein oder zwei Lifte
     const open = [...m.lift.values()].filter((x) => x === 'open').length;
     return { lift: m.lift, run: m.run, off: open < m.lift.size * 0.15, at: Math.min(...got.map((x) => Date.parse(x.d.updated_at || x.d.fetched_at))), sites: got.map(({ r }) => ({ name: r.name, url: SITES[r.id] || null })) };
   }
-  return { load, match };
+  return { load, match, area, current, wall };
 })();
 if (typeof module !== 'undefined') module.exports = Status;
