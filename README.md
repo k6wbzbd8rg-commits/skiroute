@@ -69,6 +69,10 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auch der Bericht für morgen. Warnungen kommen nur, solange die App läuft; bei geschlossener App bräuchte es einen Server. Meldungen liegen auf dem Gerät und lassen sich als Link (`#m=`) teilen.
 
+## Konten
+
+`account.js` bietet Anmeldung per E-Mail-Code und sichert Touren, Profil und Meldungen online (Supabase). Ohne Anmeldung bleibt alles auf dem Gerät. Solange `config.js` nicht ausgefüllt ist, erscheint keine Anmeldung. Einrichtung: [konto/EINRICHTEN.md](konto/EINRICHTEN.md).
+
 ## Test
 
 `node tests/apps.cjs` prüft die Aufteilung in zwei Apps, Weiterleitung von Links und Übernahme bisheriger Daten.
@@ -78,3 +82,5 @@ Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auc
 `node tests/lawine.cjs` prüft Lawinenstufen, Ausfälle des Berichts und Meldungen.
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
+
+`node tests/konto.cjs` prüft Anmeldung und Abgleich gegen eine echte Postgres-Datenbank, die Anmeldung von Supabase ist dabei nachgebaut.

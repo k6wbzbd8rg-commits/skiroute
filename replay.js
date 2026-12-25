@@ -128,7 +128,7 @@ function trimDialog(x, i, j) {
   $('dTrim').onclick = () => {
     const tours = store.get('sr.tours', []), k = tours.findIndex((q) => q.id === x.id); if (k < 0) return closeDialog();
     tours[k] = y; if (!store.set('sr.tours', tours)) return toast(t('storageFull'));
-    closeDialog(); showTab('log'); openTour(y); toast(t('trimDone'));
+    tourChanged(x.id); closeDialog(); showTab('log'); openTour(y); toast(t('trimDone'));
   };
 }
 /* Zweimal tippen, damit keine Tour aus Versehen verschwindet */
@@ -137,6 +137,6 @@ function bindDelete(b, id) {
   b.onclick = () => {
     if (!armed) { armed = true; b.textContent = t('tourDeleteSure'); b.classList.replace('alt', 'red'); return; }
     if (!store.set('sr.tours', store.get('sr.tours', []).filter((x) => x.id !== id))) return;
-    closeDialog(); renderLog(); toast(t('tourDeleted'));
+    tourDeleted(id); closeDialog(); renderLog(); toast(t('tourDeleted'));
   };
 }

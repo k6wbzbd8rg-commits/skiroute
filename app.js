@@ -75,7 +75,7 @@ loadProfile();
 /* Die andere App hat das gemeinsame Profil geändert: neu laden, sonst überschreibt diese hier die Änderung */
 addEventListener('storage', (e) => { if (e.key === 'sr.profile' && e.newValue) loadProfile(); });
 addEventListener('pageshow', (e) => { if (e.persisted) loadProfile(); });
-const saveProfile = () => store.set('sr.profile', profile);
+const saveProfile = () => { store.set('sr.profile', profile); syncSoon(); };
 let area = [profile.apps?.[APP.id]?.area, profile.area].find(isMine) || areasOf(APP)[0][0];
 function setArea(k) { area = k; setApp({ area: k }); renderAreas(); }
 const setApp = (v) => { profile.apps = { ...profile.apps, [APP.id]: { ...profile.apps?.[APP.id], ...v } }; saveProfile(); };
@@ -837,13 +837,16 @@ async function finishRec(r) {
   const tours = store.get('sr.tours', []); tours.unshift(tour);
   const saved = saveTours(tours);
   if (saved && !r.sim) clearDraft();
+  if (saved) syncSoon(500);
   openDialog(`<h2>${t(saved ? 'tourSaved' : 'storageFull')}</h2>
     ${tourStats(tour)}
     ${msg ? `<div class="card">${msg}</div>` : ''}
     ${tourTimeline(tour)}
     ${r.sim ? `<p class="hint">${t('simSavedNote')}</p>` : ''}
+    ${saved ? savedHint() : ''}
     <button class="btn alt wide" id="dMap">${t('tourOnMap')}</button>
     <button class="btn wide" id="dOk">${t('toLogbook')}</button>`);
+  bindSavedHint();
   $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); showTab('log'); };
   $('dMap').onclick = () => openReplay(tour); bindFlow(tour);
 }
@@ -942,6 +945,7 @@ const FOUNDER_MAX = 1000;
 function renderProfile() {
   $('pProfile').innerHTML = `<div class="inner">
     <h1>${t('tab_profile')}</h1>
+    ${accountCard()}
     <label class="f">${t('yourName')}<input type="text" id="pName" maxlength="40" value="${esc(profile.name)}"></label>
     <div class="card stack"><h3>${t('levelsTitle')}</h3><p class="hint">${t('levelsHint')}</p>
       ${areasOf(APP, false).map(([a, A]) => `<div class="stack" style="gap:6px"><b>${A.em} ${t('area_' + a)}</b><div class="lvl" data-a="${a}">${[1, 2, 3, 4].map((l) => `<button data-l="${l}" aria-pressed="${levelOf(a) === l}">${t('level' + l)}</button>`).join('')}</div></div>`).join('')}
@@ -950,9 +954,10 @@ function renderProfile() {
     <label class="f">${t('language')}<select id="pLang">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select></label>
     <div class="card stack"><h3>${t('locationTitle')}</h3><p class="mut">${t(profile.geo === 'granted' ? 'geoOn' : profile.geo === 'denied' ? 'geoOffHelp' : 'geoAsk')}</p><button class="btn alt" id="pGeo">${t('useLocation')}</button></div>
     ${otherCard()}
-    <p class="hint">${t('privacy')}</p>
+    <p class="hint">${t(session() ? 'acPrivacy' : 'privacy')}</p>
     <button class="btn alt" id="pReset">${t('resetData')}</button><p class="hint">${t('resetBoth')}</p></div>`;
   $('oGo').onclick = () => goOther();
+  drawAccount();
   $('pName').oninput = (e) => { profile.name = e.target.value.trim(); saveProfile(); renderAvatar(); };
   $('pProfile').querySelectorAll('.lvl').forEach((g) => (g.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; profile.levels[g.dataset.a] = +b.dataset.l; profile.progress[g.dataset.a] = 0; saveProfile(); renderProfile(); refreshRoutes(); }));
   $('pLang').onchange = (e) => setLang(e.target.value);
@@ -984,8 +989,9 @@ function onboarding(step = 0) {
     openDialog(`<h2>${t('welcome')}</h2><p class="mut">${t('welcome_' + APP.id)}</p>
       <div class="stack">${areasOf(APP).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
       <button class="btn alt wide" id="oOther" style="flex-direction:column;gap:2px"><span>${OTHER.em} ${t('openOther')} ↗</span><span class="small mut" style="font-weight:400">${otherSports()}</span></button>
-      <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>`);
+      <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>${CLOUD_ON ? `<button class="btn alt wide" id="oAcc">${t('acHave')}</button>` : ''}`);
     $('oOther').onclick = () => goOther();
+    if ($('oAcc')) $('oAcc').onclick = () => loginDialog(() => { if (!isOnboarded()) onboarding(0); });
     $('oLang').onchange = (e) => { setLang(e.target.value); onboarding(0); };
     $('dlgBody').querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { setArea(b.dataset.a); onboarding(AREAS[area].soon ? 2 : 1); }));
   } else if (step === 1) {
@@ -1022,4 +1028,5 @@ placesReady.then(() => refreshRoutes());
 
 if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); }
 addEventListener('hashchange', () => openLink(location.href));
+startAccount();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
