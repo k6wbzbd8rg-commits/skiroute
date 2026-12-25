@@ -472,7 +472,7 @@ function profileChart(cv, info, r) {
 }
 
 /* ---------- Suche: Orte, Gipfel, Hütten, Routen ---------- */
-const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[-–'’.\s]+/g, ' ').trim(); // „franz senn“ findet „Franz-Senn-Hütte“
 let qTimer = null, qSeq = 0;
 $('q').addEventListener('input', () => {
   const q = $('q').value.trim(); $('qClear').hidden = !q;
@@ -486,8 +486,8 @@ $('qClear').onclick = () => { $('q').value = ''; $('qClear').hidden = true; $('q
 function localResults(q) {
   const n = norm(q), res = [];
   if (!PLACES) return res;
-  for (const [lon, lat, name, ele] of PLACES.huts) if (norm(name).includes(n)) { res.push({ type: 'hut', c: [lon, lat], name, sub: `${t('hut')} · ${fmtN(ele)} m` }); if (res.length >= 4) break; }
-  for (const [lon, lat, name, ele] of PLACES.peaks) if (norm(name).includes(n)) { res.push({ type: 'peak', c: [lon, lat], name, sub: `${t('peak')} · ${fmtN(ele)} m` }); if (res.length >= 8) break; }
+  for (const [lon, lat, name, ele] of PLACES.huts) if (norm(name).includes(n)) { res.push({ type: 'hut', c: [lon, lat], name, sub: `${t('hut')}${ele ? ` · ${fmtN(ele)} m` : ''}` }); if (res.length >= 4) break; }
+  for (const [lon, lat, name, ele] of PLACES.peaks) if (norm(name).includes(n)) { res.push({ type: 'peak', c: [lon, lat], name, sub: `${t('peak')}${ele ? ` · ${fmtN(ele)} m` : ''}` }); if (res.length >= 8) break; }
   const kinds = AREAS[area].kinds;
   for (const [name, k, lon, lat, id, key] of PLACES.routes) if (kinds.includes(k) && norm(name).includes(n)) { res.push({ type: 'route', c: [lon, lat], name, id, key, sub: t('area_' + area) }); if (res.length >= 12) break; }
   return res;
@@ -907,7 +907,7 @@ const bindGpx = (r) => { $('dGpx').onclick = () => saveGpx(title(r), r.ll.map((p
 /* ---------- Logbuch ---------- */
 function renderLog() {
   const all = store.get('sr.tours', []), tours = all.filter((x) => isMine(x.area)), away = all.length - tours.length;
-  const year = new Date().getFullYear(), season = tours.filter((x) => new Date(x.date).getFullYear() >= year - (new Date().getMonth() < 6 ? 1 : 0));
+  const now = seasonOf(Date.now()), season = tours.filter((x) => seasonOf(x.date) >= now); // Saison wie in der Rangliste ab September
   const by = {}; for (const x of season) { const s = by[x.area] ||= { n: 0, up: 0, dist: 0, dur: 0, runs: 0, vmax: 0 }; s.n++; s.up += x.up; s.dist += x.dist; s.dur += x.dur; s.runs += x.runs || 0; s.vmax = Math.max(s.vmax, x.vmax || 0); }
   const tot = season.reduce((a, x) => ({ up: a.up + x.up, dist: a.dist + x.dist, dur: a.dur + x.dur, days: a.days.add(new Date(x.date).toDateString()) }), { up: 0, dist: 0, dur: 0, days: new Set() });
   $('pLog').innerHTML = `<div class="inner">
@@ -929,8 +929,8 @@ function renderLog() {
 function openTour(tour) {
   const { x } = tourData(tour);
   openDialog(`<h2>${esc(x.name)}</h2>${tourStats(x)}${tourTimeline(x)}
-    ${x.pts.length > 1 ? `<button class="btn wide" id="dMap">${t('tourOnMap')}</button>` : ''}<button class="btn alt wide" id="dClose">${t('close')}</button>`);
-  $('dClose').onclick = closeDialog; bindFlow(tour);
+    ${x.pts.length > 1 ? `<button class="btn wide" id="dMap">${t('tourOnMap')}</button><p class="hint">✂ ${t('trimWhere')}</p>` : ''}<button class="btn alt wide" id="dClose">${t('close')}</button><button class="btn alt wide" id="dDel">${t('tourDelete')}</button>`);
+  $('dClose').onclick = closeDialog; bindFlow(tour); bindDelete($('dDel'), tour.id);
   if ($('dMap')) $('dMap').onclick = () => openReplay(tour);
 }
 function levelCards() {

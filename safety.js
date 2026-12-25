@@ -246,7 +246,8 @@ function renderSafe() {
   const same = w && hav(w.c, here.c) < 1000, hz = hazards();
   $('pSafe').innerHTML = `<div class="inner">
     <h1>${t('tab_safe')}</h1>
-    <div class="card stack"><h3>${t('emergency')}</h3><p>${t('emergencyText')}</p><a class="btn red" href="tel:112">112</a></div>
+    <div class="card stack"><h3>${t('emergency')}</h3><p>${t('emergencyText')}</p><a class="btn red" href="tel:112">112</a>
+      <div class="row"><a class="btn alt" style="flex:1" href="tel:140">🇦🇹 140</a><a class="btn alt" style="flex:1" href="tel:1414">🇨🇭 1414</a></div></div>
     <h2>${t('avalancheReport')}</h2>
     ${w ? `<b>${t('lawWatched')}: ${esc(w.name)}</b>${lawSlot('lawWatched', [w.c])}` : ''}
     ${same ? '' : `<b>${esc(here.name)}</b>${lawSlot('lawHere', [here.c])}<button class="btn" id="lawWatch">${t('lawWatch')}</button>`}

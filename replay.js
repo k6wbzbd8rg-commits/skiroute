@@ -57,6 +57,8 @@ function showLeg(k) {
     <div class="leg2">${SPEED_COL.map((c, i) => `<span><i style="background:${c}"></i>${i === 0 ? '< ' + st[0] : i === st.length ? '≥ ' + st.at(-1) : st[i - 1] + '–' + st[i]}</span>`).join('')}<span>km/h</span></div>
     <button class="btn alt wide" id="rpPeak">${t('fastestPoint')} · ${fmtN(kmh[peak], 1)} km/h</button>
     <p class="hint">${t('replayHint')}</p>
+    ${k ? '' : `<div class="stack trim"><b>✂ ${t('trimTitle')}</b><p class="hint">${t('trimHint')}</p>
+      <div class="row"><button class="btn alt" id="rpCutA" style="flex:1">${t('trimBefore')}</button><button class="btn alt" id="rpCutB" style="flex:1">${t('trimAfter')}</button></div></div>`}
     <button class="btn alt wide" id="rpClose">${t('close')}</button></div>`;
   $('sheetBody').scrollTop = 0;
   /* Tempokurve über die Strecke; pro Bildspalte zählt der höchste Wert */
@@ -69,8 +71,10 @@ function showLeg(k) {
     ${ticks.map((v) => `<line x1="${L}" x2="${W - 6}" y1="${Y(v)}" y2="${Y(v)}" class="g"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
     <text x="${L}" y="${H - 2}">0</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">${fmtDist(len)}</text>
     <path d="M${path}" class="v"/><line id="rpX" y1="${T}" y2="${H - B}" class="x"/><circle id="rpDot" r="5"/></svg>`;
+  let now = 0;
   const at = (i) => {
-    const p = P[i]; $('rpV').textContent = fmtN(kmh[i], 1); $('rpPos').value = Math.round(d[i]);
+    const p = P[i]; now = i; if (!k) { $('rpCutA').disabled = i < 1 || i > P.length - 2; $('rpCutB').disabled = i < 1 || i > P.length - 2; }
+    $('rpV').textContent = fmtN(kmh[i], 1); $('rpPos').value = Math.round(d[i]);
     $('rpAt').textContent = [fmtClock(p.t), p.a !== null ? fmtN(p.a) + ' m' : '', fmtDist(d[i])].filter(Boolean).join(' · ');
     $('rpX').setAttribute('x1', X(d[i])); $('rpX').setAttribute('x2', X(d[i])); $('rpDot').setAttribute('cx', X(d[i])); $('rpDot').setAttribute('cy', Y(kmh[i]));
     R.pin.getElement().textContent = fmtN(kmh[i], 1) + ' km/h'; R.pin.setLngLat(p.c).addTo(map);
@@ -83,7 +87,56 @@ function showLeg(k) {
   $('rpPeak').onclick = () => { at(peak); map.easeTo({ center: P[peak].c, zoom: Math.max(map.getZoom(), 15), padding: replayPad(), duration: 600 }); };
   $('rpPrev').onclick = () => showLeg(k - 1); $('rpNext').onclick = () => showLeg(k + 1);
   $('rpClose').onclick = () => showTab('log');
+  if (!k) { $('rpCutA').onclick = () => trimDialog(R.x, now, P.length - 1); $('rpCutB').onclick = () => trimDialog(R.x, 0, now); }
   at(peak);
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // bleibt sonst von der letzten Kartenbewegung stehen, dann passt nichts mehr ins Bild
   const bb = new maplibregl.LngLatBounds(); P.forEach((p) => bb.extend(p.c)); map.fitBounds(bb, { padding: replayPad(), maxZoom: 15.5, duration: 600 });
+}
+
+/* Aufnahme kürzen, zum Beispiel wenn das Stoppen vergessen wurde: nur die Punkte i bis j bleiben.
+   Unberührte Abschnitte bleiben, wie sie sind; ein angeschnittener wird neu gerechnet. */
+function trimTour(x, i, j) {
+  const all = x.pts.map((p) => ({ c: [p[0], p[1]], a: p[2], t: p[3], ...(p[4] !== undefined && { v: p[4] / 3.6 }) })), pts = all.slice(i, j + 1);
+  const t0 = pts[0].t, t1 = pts.at(-1).t, A = analyseTrack(pts, x.area), segs = [];
+  for (const s of x.segs || []) {
+    if (s.t1 <= t0 || s.t0 >= t1) continue;
+    if (s.t0 >= t0 && s.t1 <= t1) { segs.push(s); continue; }
+    const a = Math.max(s.t0, t0), b = Math.min(s.t1, t1);
+    if (s.k === 'pause' || s.k === 'gap') { if (b - a >= Track.PAUSE) segs.push({ ...s, t0: a, t1: b, ms: b - a }); continue; }
+    const shared = (q) => Math.min(q.t1, b) - Math.max(q.t0, a);
+    const part = A.segs.filter((q) => q.k === s.k && shared(q) > 0).sort((p, q) => shared(q) - shared(p))[0]; if (!part) continue;
+    const { i: _i, j: _j, open, ...rest } = part; segs.push({ ...rest, vmax: +rest.vmax.toFixed(2), ...(s.n && { n: s.n }) });
+  }
+  const sum = (k, f) => segs.reduce((m, s) => m + (s.k === k ? s[f] : 0), 0), count = (k) => segs.filter((s) => s.k === k).length;
+  const len = (l) => cum(l.map((p) => p.c)).at(-1), alts = (l) => l.map((p) => p.a).filter((a) => a !== null);
+  const share = (f) => { const whole = f(all); return whole ? f(pts) / whole : 0; }; // Anteil an der ganzen Aufnahme, gemessen an den gespeicherten Punkten
+  const climb = (l, dir) => { const a = alts(l).map((v) => v * dir); return a.length ? gainOf(a) : 0; };
+  const quiet = segs.filter((s) => s.k === 'lift' || s.k === 'pause');
+  const vmax = pts.reduce((m, p) => (quiet.some((s) => p.t >= s.t0 && p.t <= s.t1) ? m : Math.max(m, p.v ?? 0)), 0) || A.vmax;
+  const { ratio, ...keep } = x; // der Vergleich mit dem Plan galt für die ganze Aufnahme
+  return { ...keep, date: i ? t0 : x.date, dur: t1 - t0, moving: t1 - t0 - sum('pause', 'ms'), pauseMs: sum('pause', 'ms'), runMs: sum('run', 'ms'), liftMs: sum('lift', 'ms'), segs,
+    dist: Math.round(x.dist * share(len)), up: Math.round(x.up * share((l) => climb(l, 1))), down: Math.round(x.down * share((l) => climb(l, -1))), vmax: Math.min(x.vmax, vmax),
+    runs: count('run'), lifts: count('lift'), runVert: sum('run', 'hm'), pts: x.pts.slice(i, j + 1) };
+}
+function trimDialog(x, i, j) {
+  const y = trimTour(x, i, j), row = (k, a, b) => `<div class="row between"><span>${t(k)}</span><span><span class="mut">${a} →</span> <b>${b}</b></span></div>`;
+  openDialog(`<h2>${t('trimTitle')}</h2><p class="mut">${t('trimKeep', { a: fmtClock(y.pts[0][3]), b: fmtClock(y.pts.at(-1)[3]) })}</p>
+    <div class="card stack">${row('duration', fmtDur(x.dur), fmtDur(y.dur))}${row('distance', fmtDist(x.dist), fmtDist(y.dist))}${row('topSpeed', fmtSpeed(x.vmax), fmtSpeed(y.vmax))}${x.area === 'ski' ? row('runs', x.runs, y.runs) : ''}</div>
+    <p class="hint">${t('trimFinal')}</p>
+    <button class="btn wide" id="dTrim">${t('trimDo')}</button><button class="btn alt wide" id="dCancel">${t('cancel')}</button>`);
+  $('dCancel').onclick = closeDialog;
+  $('dTrim').onclick = () => {
+    const tours = store.get('sr.tours', []), k = tours.findIndex((q) => q.id === x.id); if (k < 0) return closeDialog();
+    tours[k] = y; if (!store.set('sr.tours', tours)) return toast(t('storageFull'));
+    closeDialog(); showTab('log'); openTour(y); toast(t('trimDone'));
+  };
+}
+/* Zweimal tippen, damit keine Tour aus Versehen verschwindet */
+function bindDelete(b, id) {
+  let armed = false;
+  b.onclick = () => {
+    if (!armed) { armed = true; b.textContent = t('tourDeleteSure'); b.classList.replace('alt', 'red'); return; }
+    if (!store.set('sr.tours', store.get('sr.tours', []).filter((x) => x.id !== id))) return;
+    closeDialog(); renderLog(); toast(t('tourDeleted'));
+  };
 }
