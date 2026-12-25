@@ -28,11 +28,11 @@ const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-1.j
       return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ maxDangerRatings: o }) });
     });
     await ctx.addInitScript(([area, init]) => { navigator.geolocation.watchPosition = () => 1; if (localStorage.getItem('sr.profile')) return;
-      localStorage.setItem('sr.profile', JSON.stringify({ onboarded: true, area })); localStorage.setItem('sr.view', JSON.stringify({ c: [10.3, 46.98], z: 11 }));
+      localStorage.setItem('sr.profile', JSON.stringify({ onboarded: true, area, apps: { ski: { on: true }, tour: { on: true } } })); localStorage.setItem('sr.view', JSON.stringify({ c: [10.3, 46.98], z: 11 }));
       for (const [k, v] of Object.entries(init)) localStorage.setItem(k, JSON.stringify(v)); }, [area, init]);
     const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
     await page.clock.install({ time: new Date(time) });
-    await page.goto(base + hash);
+    await page.goto(base + (['ski', 'wandern'].includes(area) ? '' : 'touren/') + hash);
     await page.waitForFunction((link) => mapReady && PLACES && (link || lastList.length > 0), !!hash, { timeout: 60000 }); // ein Link springt an seine Stelle, dort muss keine Tour liegen
     await page.waitForFunction(() => !lawBusy && lawRegions);
     return { page, state, ctx };

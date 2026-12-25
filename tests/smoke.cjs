@@ -19,7 +19,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   const ctx = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, locale: 'de-DE', acceptDownloads: true, permissions: ['geolocation'], geolocation: { longitude: 10.3, latitude: 46.98, accuracy: 5 } });
   await ctx.route((u) => u.hostname !== '127.0.0.1', (r) => r.abort());
   await ctx.addInitScript(() => { navigator.geolocation.watchPosition = () => 1; // Positionen kommen nur aus dem Test
-    if (!localStorage.getItem('sr.profile')) localStorage.setItem('sr.profile', JSON.stringify({ onboarded: true, area: 'ski' })); localStorage.setItem('sr.view', JSON.stringify({ c: [10.3, 46.98], z: 12 })); });
+    if (!localStorage.getItem('sr.profile')) localStorage.setItem('sr.profile', JSON.stringify({ onboarded: true, area: 'ski', apps: { ski: { on: true } } })); localStorage.setItem('sr.view', JSON.stringify({ c: [10.3, 46.98], z: 12 })); });
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const ready = () => page.waitForFunction(() => mapReady && PLACES && lastList.length > 0, null, { timeout: 60000 });
