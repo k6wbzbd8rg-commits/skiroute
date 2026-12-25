@@ -7,6 +7,29 @@
 }
 /* GipfelRoute (touren/): gleiche Oberfläche, eigene Farben */
 :root[data-app=tour]{--bg:#08171a;--panel:#0d2327;--panel2:#15333a;--line:#21484f;--mut:#93b1b5;--acc:#0d8a80;--acc2:#14a89c;--accB:#1d4ed8;--accSoft:#0d8a8040;--accGlow:#0d8a8080}
+/* Tagmodus (theme.js setzt data-theme). Ohne Eintrag hier gilt der Nachtmodus, also die Farben von oben. */
+:root[data-theme=light]{--bg:#fff;--panel:#fff;--panel2:#edf1f7;--line:#cfd8e5;--ink:#0f1a2e;--mut:#52607a;--accInk:#c2410c;color-scheme:light}
+:root[data-theme=light][data-app=tour]{--panel2:#e9f2f2;--line:#c6d8d9;--ink:#0b2226;--mut:#4a6367;--accInk:#0b6f67}
+[data-theme=light] body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--safeT);background:#0b1220;z-index:40} /* iPhone zeigt Uhrzeit und Akku in der installierten App immer weiß */
+[data-theme=light] .areas .other{background:var(--ink)}
+[data-theme=light] .sheet{box-shadow:0 -6px 24px #0f1a2e33}
+[data-theme=light] .grab::before{background:#b6c2d3}
+[data-theme=light] .card :is(.btn.alt,.ritem,.stat,select,input){background:#fff}
+[data-theme=light] .tag{background:#0f1a2e14}
+[data-theme=light] .tag.fit{background:#16a34a26;color:#166534}
+[data-theme=light] .tag.up{background:#f59e0b33;color:#854d0e}
+[data-theme=light] .tag.hard{background:#dc262620;color:#b91c1c}
+[data-theme=light] .upc{color:#047857}
+[data-theme=light] :is(.dnc,a:not(.btn)){color:#1d4ed8}
+[data-theme=light] .bar{background:#0f1a2e1f}
+[data-theme=light] .flow .seg-pause{color:#92400e}
+[data-theme=light] .flow>*{border-top-color:#0f1a2e1f}
+[data-theme=light] #tabs button[aria-selected=true]{color:var(--ink)}
+[data-theme=light] .toast{background:var(--ink);color:#fff}
+[data-theme=light] #rpChart .v{stroke:#8136d9}
+[data-theme=light] #rpPos{accent-color:#8136d9}
+[data-theme=light] .replay .leg2 i{box-shadow:0 0 0 1px #0f1a2e40}
+[data-theme=light] .rank .me b{color:var(--accInk)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
 button{font:inherit;color:inherit;cursor:pointer}

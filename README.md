@@ -19,6 +19,10 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 - **Links:** Gehört die Sportart eines geteilten Links zur anderen App, leitet `openLink` dorthin weiter. Links von vor der Teilung funktionieren so weiter.
 - **Speicher:** Touren, Profil, Freunde und Meldungen sind gemeinsam. Laufende Aufnahme, letzte Route und Kartenebenen hat jede App für sich (`appKey`). Vom iPhone-Home-Bildschirm gestartete Web-Apps haben jeweils einen eigenen Speicher.
 
+## Tag- und Nachtmodus
+
+`theme.js` setzt `data-theme` auf `light` oder `dark`: Voreinstellung ist die des Geräts, umschalten lässt es sich im Profil (`sr.theme`, für beide Apps). Die Grundfarben in `style.css` sind der Nachtmodus, der Tagmodus steht gesammelt darunter. Neue Bausteine nehmen am besten die Variablen (`--panel2`, `--ink`, `--mut` …), dann passen sie in beiden Modi. `tests/theme.cjs` prüft das Umschalten und den Kontrast.
+
 ## Route für mich
 
 `plan-ui.js` fragt Ort, Können, Dauer und Vorlieben ab, `planner.js` rechnet daraus eine Route (ohne Oberfläche, auch in Node ladbar):
