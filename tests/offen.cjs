@@ -16,8 +16,13 @@ check('Gestern gilt ab 10 Uhr nicht mehr', !Status.current('2026-12-24T13:40:00+
 check('Ohne Zeit gilt nichts', !Status.current(undefined) && !Status.current(null));
 /* Eine Piste aus zwei Nummern, eine davon zu */
 const L = { id: 'l', name: 'Testbahn', type: 'gondola', ll: [[10, 47], [10.01, 47]] }, P = (ref) => ({ id: 'p' + ref, ref, name: '', osm: 'easy', ll: [[10, 47], [10.005, 47], [10.01, 47]] });
-const m = Status.match([{ lifts: [{ name: 'Testbahn', status: 'open' }], slopes: [{ ref: '1', name: '', difficulty: 'easy', status: 'open' }, { ref: '2', name: '', difficulty: 'easy', status: 'closed' }, { ref: '3', name: '', difficulty: 'easy', status: 'unknown' }] }], [P('1'), P('2'), P('1;2'), P('3'), P('1;3')], [L]);
-check('Offen, geschlossen, teils zu, unbekannt', m.run.get('p1') === 'open' && m.run.get('p2') === 'closed' && !m.run.has('p1;2') && !m.run.has('p3') && !m.run.has('p1;3'));
+const m = Status.match([{ lifts: [{ name: 'Testbahn', status: 'open' }], slopes: [{ ref: '1', name: '', difficulty: 'easy', status: 'open' }, { ref: '2', name: '', difficulty: 'easy', status: 'closed' }, { ref: '3', name: '', difficulty: 'easy', status: 'unknown' }] }], [P('1'), P('2'), P('1;2'), P('3'), P('1;3'), P('1;9')], [L]);
+check('Offen, geschlossen, teils zu, unbekannt', m.run.get('p1') === 'open' && m.run.get('p2') === 'closed' && !m.run.has('p1;2') && !m.run.has('p3') && !m.run.has('p1;3') && !m.run.has('p1;9'));
+
+/* Schreibweisen aus echten Meldungen: Nummer im Namen, führende Null, Kürzel und Klammern beim Lift */
+const Q = (id, ref, name) => ({ id, ref, name, osm: 'easy', ll: [[10, 47], [10.005, 47], [10.01, 47]] });
+const w = Status.match([{ lifts: [{ name: 'R • Testbahn', status: 'open' }], slopes: [{ ref: null, name: '50 • Blatten', difficulty: 'easy', status: 'closed' }, { ref: '01', name: '01', difficulty: 'easy', status: 'open' }, { ref: null, name: '18 Zell am Ziller', difficulty: 'easy', status: 'open' }] }], [Q('a', '50', 'Blatten'), Q('b', '1', null), Q('c', null, '18 Sportabfahrt'), Q('d', null, 'Unbenannt')], [L]);
+check('Schreibweisen zugeordnet', w.run.get('a') === 'closed' && w.run.get('b') === 'open' && w.run.get('c') === 'open' && !w.run.has('d') && w.lift.get('l') === 'open');
 
 const server = http.createServer((q, s) => {
   const f = path.join(ROOT, decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
@@ -62,6 +67,7 @@ const server = http.createServer((q, s) => {
   check('Pisten gezählt', text.includes(`${slopes.length - 3} von ${slopes.length} Pisten offen`));
   check('Neu geöffnet und neu geschlossen', new RegExp(`Neu geöffnet seit[^:]*: ${nowOpen.name}`).test(text) && new RegExp(`Neu geschlossen seit[^:]*: Piste Nr. ${shutRefs[0]}`).test(text));
   check('Hinweis bei viel Neuschnee', text.includes('45 cm Neuschnee') && text.includes('Lawinenstufe 4') && text.includes('gemeldet wird er nicht'));
+  check('Geschlossene Pisten beim Namen', text.includes('Geschlossene Pisten anzeigen (3)') && shutRefs.every((x) => text.includes('Piste Nr. ' + x)));
   check('Quelle genannt', (await b.page.locator('#sheetBody a[href="https://www.intermaps.com/"]').count()) > 0);
   if (process.env.SHOTS) { await b.page.evaluate(() => setSheet(2)); await b.page.waitForTimeout(500); await b.page.screenshot({ path: process.env.SHOTS + '/offen-liste.png' }); await b.page.evaluate(() => setSheet(0)); await b.page.waitForTimeout(500); await b.page.screenshot({ path: process.env.SHOTS + '/offen-karte.png' }); await b.page.evaluate(() => setSheet(1)); }
   const see = (st) => b.page.evaluate((st) => { openRoute(lastList.find((r) => openSt('run', r.id) === st).id); return $('sheetBody').textContent; }, st);

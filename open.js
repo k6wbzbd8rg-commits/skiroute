@@ -52,16 +52,19 @@ function openSources(r) { // Quellen, die genannt werden wollen
 function openCard() {
   if (!openNow) return openBusy ? `<div class="card"><p class="mut">${t('openLoading')}</p></div>` : '';
   const { area: A, live } = openNow, r = A?.r;
-  if (!r || (!A.ok && !A.d)) return live ? `<div class="card stack"><p>${t('openAsOf', { t: stamp(live.at) })}</p><p class="hint">${t('openLegend')}</p>${openSources(r)}</div>` : `<p class="warn">${t('openNone')}</p>`;
+  if (r && !A.ok && !A.d) return `<p class="warn"><b>${esc(r.name)}:</b> ${t('openNone')}</p>${live ? `<p class="hint">${t('openLegend')}</p>` : ''}`; // nur die Nachbargebiete haben gemeldet
+  if (!r) return live ? `<div class="card stack"><p>${t('openAsOf', { t: stamp(live.at) })}</p><p class="hint">${t('openLegend')}</p>${openSources(r)}</div>` : `<p class="warn">${t('openNone')}</p>`;
   const count = (list, sum) => (list ? { a: list.filter((x) => x.status === 'open').length, b: list.filter((x) => x.status !== 'unknown').length } : A.ok && sum?.total && Number.isFinite(sum.open) ? { a: sum.open, b: sum.total } : null);
   const runs = count(A.d?.slopes, r.slopes), lifts = count(A.d?.lifts, r.lifts), shut = runs ? runs.b - runs.a : 0, ch = A.d && openChanges(r.id, A.d);
   const fresh = A.ok ? r.snow?.fresh_cm || 0 : 0, lv = openNow.law || (A.ok ? r.avalanche?.danger_level || 0 : 0), risky = shut > 0 && (fresh >= OPEN_SNOW || lv >= 4);
+  const gone = (A.d?.slopes || []).filter((x) => x.status === 'closed' || x.status === 'preparation'); // auch die, die auf der Karte keine Nummer haben
   const cond = [fresh ? t('openFresh', { n: fmtN(fresh) }) : '', risky && lv ? t('openAval', { n: lv }) : ''].filter(Boolean).join(' · ');
   return `<div class="card stack">
     <div><b>${t('openTitle', { n: esc(r.name) })}</b><br>${[runs && t('openRuns', runs), lifts && t('openLifts', lifts)].filter(Boolean).join(' · ') || t('planUnk')}<br><span class="small mut">${t('openAsOf', { t: stamp(Date.parse(A.d ? A.d.updated_at || A.d.fetched_at : r.checked_at)) })}</span></div>
     ${ch?.open.length ? `<p>🟢 <b>${t('openNew', { d: fmtDate(Date.parse(ch.day)) })}:</b> ${openNames(ch.open)}</p>` : ''}
     ${ch?.shut.length ? `<p>⛔ <b>${t('openGone', { d: fmtDate(Date.parse(ch.day)) })}:</b> ${openNames(ch.shut)}</p>` : ''}
     ${risky ? `<p class="warn">❄️ <b>${cond}.</b> ${t('openWhy', { n: shut })}</p>` : cond ? `<p>❄️ ${cond}</p>` : ''}
+    ${gone.length ? `<details><summary>${t('openShutList', { n: gone.length })}</summary><p class="small">${esc(gone.map(openName).join(', '))}</p></details>` : ''}
     <p class="hint">${t(live ? 'openLegend' : 'openSumOnly')}</p>${openSources(r)}</div>`;
 }
 const openForList = () => (area === 'ski' ? openCard() : '');
