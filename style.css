@@ -212,3 +212,11 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 .speedpin::after{content:'';position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:7px solid transparent;border-top-color:#fff;border-bottom:0}
 .stat b small{font-size:.66em;font-weight:700}
 .replay .leg2 i{box-shadow:0 0 0 1px #ffffff59}
+
+/* Zwei Gruppen, Freunde */
+.mk-meet{font-size:22px;line-height:34px;width:36px;height:36px;border-radius:50%;background:#fff;border:2px solid #111;text-align:center;box-shadow:0 2px 6px #0006;z-index:2}
+.rank{list-style:none;margin:0;padding:0}
+.rank li{display:grid;grid-template-columns:28px 1fr auto auto;gap:10px;align-items:center;min-height:52px;padding:4px 0;border-bottom:1px solid var(--line)}
+.rank .me b{color:var(--acc)}
+.rank small{display:block;color:var(--mut)}
+.rank .v{font-weight:800;white-space:nowrap}

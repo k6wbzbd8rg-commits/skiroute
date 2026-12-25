@@ -21,6 +21,18 @@ Mehrere Vorlieben lassen sich kombinieren. Gestartet wird nur an Talstationen: F
 
 **PDF:** `plan-pdf.js` zeichnet Karte und Schritte auf A4-Seiten, ohne Netz und ohne fremde Bibliothek.
 
+Fahren zwei Gruppen mit unterschiedlichem Können, sucht `planGroups` für jede eine Runde, die sich zur ähnlichen Zeit an einer Hütte oder Bergstation treffen (höchstens 30 min Wartezeit).
+
+## Teilen, Freunde und Rangliste
+
+`share.js` kommt ohne Server aus. Alles steckt im Link hinter `#s=`:
+
+- **Geplante Route:** die fertige Route, nicht nur die Angaben aus dem Fragebogen. Skirunden stehen als Folge von Lift- und Pistenabschnitten darin (`encodeSki` und `restoreSki` in `planner.js`), Wanderungen als Linie. Fällt eine Piste aus den Daten heraus, sagt die App, dass die Route nicht geladen werden kann.
+- **Vorhandene Tour:** Bereich, OpenStreetMap-Id und Startpunkt.
+- **Einladung:** Name und Saison-Summen, keine Orte. Der Stand von Freunden ändert sich nur mit einem neuen Link.
+
+Tempo zählt in der Rangliste absichtlich nicht, simulierte Touren auch nicht.
+
 ## Aufnahme
 
 Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet das Handy die Seite, bietet die App beim nächsten Öffnen an, weiterzumachen oder zu speichern. Routen und eigene Touren lassen sich als GPX-Datei speichern, zum Beispiel für die Uhr.
