@@ -33,6 +33,7 @@ async function planPdf(r) {
   page();
   text(title(r), 54, { b: 1 }); y += 6;
   const facts = r.plan === 'ski' ? [fmtDur(r.planH * 3600000), fmtDist(r.stat.runM) + ' ' + t('planPistes'), r.stat.lifts + ' ' + t('lifts'), fmtN(r.top) + ' m ' + t('highest')] : [fmtDur((r.planH || r.fullH) * 3600000), fmtDist(r.len), '↑ ' + fmtN(r.gain) + ' m', fmtN(r.top) + ' m ' + t('highest')];
+  if (r.other) facts.unshift(`${t('famGroup', { n: r.group + 1 })} (${t('level' + r.lv)})`);
   text(facts.join('  ·  '), 28, { col: '#374151' }); y += 10;
   text(t(r.steps ? 'planPdfHow' : 'planPdfHowWalk'), 28, { b: 1, col: '#b0008a' }); y += 14;
   if (r.plan === 'ski') { const i = openInfo(r); font(24); const l = lines(i[1], PDF_W - 2 * PDF_M - 40), h = l.length * 33 + 26; x.fillStyle = i[0] === 'okbox' ? '#dcfce7' : i[0] === 'warn' ? '#fef3c7' : '#fee2e2'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
@@ -41,11 +42,11 @@ async function planPdf(r) {
 
   if (r.steps) {
     page(); text(t('planSteps'), 44, { b: 1 }); y += 16;
-    const X = PDF_M + 90, W = PDF_W - X - PDF_M - 150; let n = 0, paused = !r.brk; const tips = (r.tips || []).filter((q) => q.id !== r.pause?.tip), mid = r.pause ? r.pause.d : r.dist.at(-1) / 2;
+    const X = PDF_M + 90, W = PDF_W - X - PDF_M - 150; let n = 0, paused = !r.brk && !r.other; const tips = (r.tips || []).filter((q) => q.id !== r.pause?.tip), mid = r.pause ? r.pause.d : r.dist.at(-1) / 2;
     const dot = (s, bg, fg = '#fff') => { x.fillStyle = bg; x.beginPath(); x.arc(PDF_M + 32, y + 34, 32, 0, 7); x.fill(); font(32, 800); x.fillStyle = fg; x.textAlign = 'center'; x.fillText(s, PDF_M + 32, y + 46); x.textAlign = 'left'; };
     const time = (s) => { font(26); x.fillStyle = '#6b7280'; x.textAlign = 'right'; x.fillText(s, PDF_W - PDF_M, y + 36); x.textAlign = 'left'; };
     const rule = () => { y += 14; x.fillStyle = '#e5e7eb'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, 2); y += 16; };
-    const note = (icon, head, sub, tm) => { font(26); const h = 60 + (sub ? lines(sub, W).length * 36 : 0) + 24; box(h); x.fillStyle = '#fff0fb'; x.fillRect(PDF_M - 10, y - 8, PDF_W - 2 * PDF_M + 20, h); dot(icon, icon === '★' ? '#8a0068' : '#fff'); if (tm) time(tm); const y0 = y; y += 6; text(head, 32, { b: 1, x: X, w: W }); if (sub) text(sub, 26, { x: X, w: W, col: '#374151' }); y = Math.max(y, y0 + h) + 12; };
+    const note = (icon, head, sub, tm) => { font(26); const h = 60 + (sub ? lines(sub, W).length * 36 : 0) + 24; box(h); x.fillStyle = '#fff0fb'; x.fillRect(PDF_M - 10, y - 8, PDF_W - 2 * PDF_M + 20, h); dot(icon, icon === '★' || icon === '●' ? '#8a0068' : '#fff'); if (tm) time(tm); const y0 = y; y += 6; text(head, 32, { b: 1, x: X, w: W }); if (sub) text(sub, 26, { x: X, w: W, col: '#374151' }); y = Math.max(y, y0 + h) + 12; };
     for (const s of r.steps) {
       const st = (v) => (v === 'unknown' ? ' · ' + t('planUnk') : v === 'closed' ? ' · ' + t('planShut') : ''), min = fmtDur((s.t1 - s.t0) * 1000);
       if (s.k === 'run') {
@@ -58,7 +59,7 @@ async function planPdf(r) {
         text(s.k === 'dl' ? `↓ ${fmtN(s.hm)} m · ${t('planLiftDown')}` : `↑ ${fmtN(s.hm)} m${st(s.st)}`, 26, { x: X, w: W, col: '#4b5563' });
       }
       rule();
-      if (!paused && s.d1 >= mid) { paused = true; note('☕', t('planPause') + (r.pause ? ': ' + r.pause.name : ''), r.pause?.tip ? t('tip_' + r.pause.tip) : '', '45 min'); }
+      if (!paused && s.d1 >= mid - 1) { paused = true; if (r.other) note('●', t('famMeet') + ': ' + r.pause.name, r.waitH > 1 / 60 ? t('famWait', { t: fmtDur(r.waitH * 3600000) }) : '', r.brk ? '45 min' : ''); else note('☕', t('planPause') + (r.pause ? ': ' + r.pause.name : ''), r.pause?.tip ? t('tip_' + r.pause.tip) : '', '45 min'); }
       while (tips.length && tips[0].d <= s.d1 + 1) { const q = tips.shift(); note('★', t('planTip') + ': ' + q.name, t('tip_' + q.id)); }
     }
   } else if (r.pois?.length) { page(); text(t('planOnWay'), 44, { b: 1 }); y += 10; for (const p of r.pois.slice(0, 20)) text(`${p.name}${p.ele ? ' (' + fmtN(p.ele) + ' m)' : ''}`, 30); }
@@ -95,7 +96,7 @@ function drawPdfMap(x, r, X, Y, W, H) { // eigene Zeichnung: umliegende Pisten b
     let [a, c] = P(lineAt(r, s.d0, s.d1)[0] || r.ll[0]); while (used.some((u) => Math.hypot(u[0] - a, u[1] - c) < 36)) a += 36; used.push([a, c]);
     x.beginPath(); x.arc(a, c, 18, 0, 7); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 4; x.strokeStyle = ROUTE_COL; x.stroke(); x.font = '800 20px system-ui, sans-serif'; x.fillStyle = '#111'; x.fillText(++n, a, c + 7);
   }
-  for (const q of r.tips || []) { x.font = '700 22px system-ui, sans-serif'; const [a0, c] = P(q.c), half = x.measureText('★ ' + q.name).width / 2 + 10, a = Math.max(X + half, Math.min(X + W - half, a0)); x.lineWidth = 6; x.strokeStyle = '#fff'; x.strokeText('★ ' + q.name, a, c - 30); x.fillStyle = '#8a0068'; x.fillText('★ ' + q.name, a, c - 30); }
+  for (const q of [...(r.tips || []), ...(r.other ? [{ name: `${t('famMeet')}: ${r.pause.name}`, c: r.pause.c }] : [])]) { x.font = '700 22px system-ui, sans-serif'; const [a0, c] = P(q.c), half = x.measureText('★ ' + q.name).width / 2 + 10, a = Math.max(X + half, Math.min(X + W - half, a0)); x.lineWidth = 6; x.strokeStyle = '#fff'; x.strokeText('★ ' + q.name, a, c - 30); x.fillStyle = '#8a0068'; x.fillText('★ ' + q.name, a, c - 30); }
   if (!r.steps) { const [a, c] = P(r.ll[0]); x.beginPath(); x.arc(a, c, 16, 0, 7); x.fillStyle = '#16a34a'; x.fill(); x.lineWidth = 4; x.strokeStyle = '#fff'; x.stroke(); }
   x.textAlign = 'left';
   const m = 1000, px = m / 111320 * k; x.fillStyle = '#111'; x.fillRect(X + 24, Y + H - 28, px, 5); x.font = '400 20px system-ui, sans-serif'; x.fillText('1 km', X + 24, Y + H - 38); x.fillText('N ↑', X + W - 60, Y + 34);

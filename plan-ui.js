@@ -45,7 +45,7 @@ function bindTeaser() {
 /* ---------- Fragebogen ---------- */
 function planDialog() {
   if (!planQ || planQ.area !== area) {
-    planQ = { area, place: focus ? { name: focus.name, c: focus.c } : null, level: levelOf(), hours: area === 'trail' ? 2 : 4, prefs: area === 'ski' ? ['explore', 'hut'] : ['explore'], brk: false, start: null, seed: 1, starts: null };
+    planQ = { area, place: focus ? { name: focus.name, c: focus.c } : null, level: levelOf(), hours: area === 'trail' ? 2 : 4, prefs: area === 'ski' ? ['explore', 'hut'] : ['explore'], brk: false, two: false, level2: Math.max(1, levelOf() - 1), start: null, seed: 1, starts: null };
     if (area === 'ski' && planQ.place) loadStarts();
   }
   drawPlanDialog();
@@ -58,13 +58,15 @@ function drawPlanDialog() {
       <div class="chips" id="pAreas">${custom ? `<button aria-pressed="true">📍 ${esc(q.place.name)}</button>` : ''}${ski ? SKI_AREAS.map((a, i) => chip('i', i, q.place?.name === a[0], a[0])).join('') : ''}<button id="pHere">◎ ${t('useLocation')}</button></div>
       <input type="text" id="pPlace" placeholder="${t('planPh')}" aria-label="${t('planPh')}" autocomplete="off"><div id="pSug"></div>
       ${ski && q.starts?.length ? `<b>${t('planStartWhere')}</b><div class="chips" id="pStart">${q.starts.map((s) => `<button data-st="${esc(s.id)}" aria-pressed="${s.id === q.start}" ${s.shut ? 'disabled' : ''}>${esc(s.town || s.name)}${s.town && s.sub ? ` <span class="small mut">${esc(s.name)}</span>` : ''}${s.shut ? ` <span class="small">· ${t('planShut')}</span>` : ''}</button>`).join('')}</div>` : ''}</div>
-    <div class="q"><b>${t('planLevel')}</b><div class="chips" id="pLvl">${[1, 2, 3, 4].map((l) => chip('l', l, q.level === l, t('level' + l))).join('')}</div>${ski ? `<span class="hint">${t('planLevelHint')}</span>` : ''}</div>
+    <div class="q"><b>${t('planLevel')}</b><div class="chips" id="pLvl">${[1, 2, 3, 4].map((l) => chip('l', l, q.level === l, t('level' + l))).join('')}</div>${!ski ? '' : `${q.two ? '' : `<span class="hint">${t('planLevelHint')}</span>`}<div class="chips"><button id="pTwo" aria-pressed="${q.two}">👨‍👩‍👧 ${t('famBtn')}</button></div>`}</div>
+    ${ski && q.two ? `<div class="q"><b>${t('famLevel2')}</b><div class="chips" id="pLvl2">${[1, 2, 3, 4].map((l) => chip('l', l, q.level2 === l, t('level' + l))).join('')}</div><span class="hint">${t('famHint')}</span></div>` : ''}
     <div class="q"><b>${t('planHours')}</b><div class="stepper"><button id="pLess" aria-label="−">−</button><output id="pH">${fmtDur(q.hours * 3600000)}</output><button id="pMore" aria-label="+">+</button></div></div>
     ${m === 'match' ? '' : `<div class="q"><b>${t('planPref')}</b><span class="hint">${t('planMulti')}</span><div class="chips" id="pPref">${PLAN_PREFS[m].map((p) => chip('p', p, q.prefs.includes(p), PREF_EM[p] + ' ' + t((ski ? 'prefSki_' : 'pref_') + p))).join('')}${ski ? '' : `<button id="pBrk" aria-pressed="${q.brk}">☕ ${t('planBreak')}</button>`}</div></div>`}
     <button class="btn wide" id="pGo">${t('planGo')}</button>`);
   const press = (box, attr, set) => { if ($(box)) $(box).onclick = (e) => { const b = e.target.closest('button[data-' + attr + ']'); if (!b) return; set(b.dataset[attr]); $(box).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); }; };
   $('pX').onclick = closeDialog;
-  press('pLvl', 'l', (v) => (q.level = +v)); press('pStart', 'st', (v) => (q.start = v));
+  press('pLvl', 'l', (v) => (q.level = +v)); press('pLvl2', 'l', (v) => (q.level2 = +v)); press('pStart', 'st', (v) => (q.start = v));
+  if ($('pTwo')) $('pTwo').onclick = () => { q.two = !q.two; const top = $('dlgBody').scrollTop; drawPlanDialog(); $('dlgBody').scrollTop = top; };
   if ($('pPref')) $('pPref').onclick = (e) => { const b = e.target.closest('button[data-p]'); if (!b) return; const v = b.dataset.p, on = !q.prefs.includes(v); q.prefs = on ? [...q.prefs, v] : q.prefs.filter((x) => x !== v); b.setAttribute('aria-pressed', on); };
   const setPlace = (name, c) => { q.place = { name, c }; q.start = null; q.starts = null; const top = $('dlgBody').scrollTop; drawPlanDialog(); $('dlgBody').scrollTop = top; if (ski) loadStarts(); };
   $('pAreas').onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) setPlace(...SKI_AREAS[+b.dataset.i]); };
@@ -125,7 +127,7 @@ async function walkNet(c, reach) {
   await placesReady; await Promise.all([loadBox(box[0] - 0.25, box[1] - 0.25, box[2] + 0.25, box[3] + 0.25), loadChunk('long')]);
   const lines = [], inn = (p) => p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3];
   const cut = (r, ll, alts) => { let a = []; const flush = (i) => { if (a.length > 1) lines.push({ name: r.name, osm: r.osm, ll: a, alts: alts && alts.slice(i - a.length, i) }); a = []; }; ll.forEach((p, i) => (inn(p) ? a.push(p) : flush(i))); flush(ll.length); };
-  for (const r of ROUTES.values()) if (r.kind === 'w' && r.b[2] > box[0] && r.b[0] < box[2] && r.b[3] > box[1] && r.b[1] < box[3]) { cut(r, r.ll, r.alts); for (const x of r.extra) cut(r, x, null); }
+  for (const r of [...ROUTES.values()]) if (r.kind === 'w' && r.b[2] > box[0] && r.b[0] < box[2] && r.b[3] > box[1] && r.b[1] < box[3]) { cut(r, r.ll, r.alts); for (const x of r.extra) cut(r, x, null); }
   // Nebenstücke haben keine gespeicherte Höhe: aus dem Höhenmodell ergänzen
   const known = new Map(), k = (p) => p.join(); for (const l of lines) if (l.alts) l.ll.forEach((p, i) => known.set(k(p), l.alts[i]));
   const miss = new Map(); for (const l of lines) if (!l.alts) for (const p of l.ll) if (!known.has(k(p))) miss.set(k(p), p);
@@ -141,7 +143,7 @@ async function runPlan() {
   let rt = null, msg = 'planNone';
   try {
     const m = planMode();
-    if (m === 'ski') { if (!q.starts) await loadStarts(); if (!q.start) msg = 'planNoSki'; else { msg = 'planNoneLive'; rt = await makeSki(q); } }
+    if (m === 'ski') { if (!q.starts) await loadStarts(); if (!q.start) msg = 'planNoSki'; else { msg = q.two ? 'famNone' : 'planNoneLive'; rt = await makeSki(q); } }
     else if (m === 'walk') rt = await makeWalk(q);
     else rt = await makeMatch(q);
   } catch (e) { console.error(e); }
@@ -151,6 +153,8 @@ async function runPlan() {
   if (rt.plan !== 'match') savePlan(rt);
   showPlan(rt);
 }
+/* Angaben aus dem Fragebogen, damit man sie bei einer geteilten Route ändern kann */
+const askOf = (q) => ({ level: q.level, hours: q.hours, prefs: q.prefs, brk: !!q.brk, start: q.start || null, seed: q.seed, level2: q.area === 'ski' && q.two ? q.level2 : 0 });
 const cutSteps = (steps, f) => steps.map((s) => ({ ...s, d0: s.d0 * f, d1: s.d1 * f }));
 const spotOn = (c, r) => { const n = nearestOnLine(c, r.ll); return { off: n.d, d: r.dist[n.i - 1] + (r.dist[n.i] - r.dist[n.i - 1]) * n.t }; };
 function tipsNow() { // nur Tipps, deren gemeldete Saison läuft
@@ -178,11 +182,26 @@ function pauseSpot(r) { // geprüfter Tipp oder Hütte nahe der Mitte der Route
   return best;
 }
 async function makeSki(q) {
-  const G = await skiNet(q.place.c), live = await skiLive(q.place.c), brk = q.prefs.includes('hut');
-  const r = Planner.planSki(G, { level: q.level, hours: q.hours, prefs: q.prefs, breakMin: brk ? 45 : 0, start: q.start, seed: q.seed, live: live && !live.off ? live : null, tips: tipsNow() });
-  if (!r) return null;
-  const town = q.starts?.find((s) => s.id === q.start)?.town;
-  const rt = { id: 'plan', plan: 'ski', kind: 'p', area: 'ski', name: town && town !== q.place.name ? t('planRoundFrom', { p: q.place.name, s: town }) : t('planRound', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: Math.round(r.stat.up), top: Math.round(Math.max(...r.alts)), stat: r.stat, grade: Math.max(1, r.stat.maxGrade) };
+  const G = await skiNet(q.place.c), live = await skiLive(q.place.c);
+  const o = { level: q.level, hours: q.hours, prefs: q.prefs, breakMin: q.prefs.includes('hut') ? 45 : 0, start: q.start, seed: q.seed, live: live && !live.off ? live : null, tips: tipsNow() };
+  if (!q.two) { const r = Planner.planSki(G, o); return r && skiRoute(q, r, live); }
+  const huts = PLACES.huts.filter((h) => Math.abs(h[1] - q.place.c[1]) < 0.2 && Math.abs(h[0] - q.place.c[0]) < 0.3).map((h) => ({ c: [h[0], h[1]], name: h[2] }));
+  const g = Planner.planGroups(G, { ...o, level2: q.level2 }, huts); return g && groupRoutes(q, g, live);
+}
+function groupRoutes(q, g, live) {
+  const name = g.meet.type === 'hut' ? g.meet.name : t('famTop', { p: g.meet.name || t('planLiftUp') }), mk = (r, m, m2, lv) => {
+    const rt = skiRoute(q, r, live), wait = Math.max(0, m2.t - m.t); rt.pause = { name, c: g.meet.c, d: m.d * rt.dist.at(-1) / Math.max(1, r.len) };
+    rt.meetH = m.t / 3600; rt.waitH = wait / 3600; rt.planH += rt.waitH; rt.lv = lv; return rt;
+  };
+  const a = mk(g.a, g.meet.a, g.meet.b, q.level), b = mk(g.b, g.meet.b, g.meet.a, q.level2);
+  a.group = 0; b.group = 1; a.other = b; a.meet = b.meet = g.meet; return a;
+}
+/* Zwei Gruppen: die Runde der anderen Gruppe anzeigen */
+function swapGroup(r) { const { other, ...rest } = r; return { ...other, dist: cum(other.ll), other: rest }; }
+/* live: Meldungen, mit denen r gerechnet wurde; bei geteilten Runden holt recheck sie nach */
+function skiRoute(q, r, live) {
+  const brk = q.prefs.includes('hut'), town = q.starts?.find((s) => s.id === q.start)?.town;
+  const rt = { id: 'plan', plan: 'ski', kind: 'p', area: 'ski', name: town && town !== q.place.name ? t('planRoundFrom', { p: q.place.name, s: town }) : t('planRound', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: Math.round(r.stat.up), top: Math.round(Math.max(...r.alts)), ask: askOf(q), code: r.code, stat: r.stat, grade: Math.max(1, r.stat.maxGrade) };
   finishPlan(rt); rt.steps = cutSteps(r.steps, rt.dist.at(-1) / Math.max(1, r.len));
   rt.live = live && { at: live.at, sites: live.sites, off: live.off }; rt.tips = tipsOn(rt);
   rt.planH = r.time / 3600 + (brk ? 0.75 : 0); rt.brk = brk; rt.pause = brk ? pauseSpot(rt) : null;
@@ -199,9 +218,13 @@ async function makeWalk(q) {
     walkAlt = { key, seed, i: -1, list: Planner.planWalk(G, q.place.c, pois, { area: q.area, level: q.level, hours: q.hours, breakMin: q.brk ? 45 : 0, prefs: q.prefs, seed, pace: profile.pace[q.area] || 1 }) };
   }
   const r = walkAlt.list[++walkAlt.i]; if (!r) return null;
-  const rt = { id: 'plan', plan: 'walk', kind: 'w', area: q.area, name: r.via ? t('planVia', { p: r.via.name }) : t('planLoop', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: r.up, top: Math.round(Math.max(...r.alts)), osm: null };
+  const miss = ['peak', 'hut'].find((w) => q.prefs.includes(w) && !r.pois.some((p) => p.type === w)) || null;
+  return walkRoute(q, { ...r, via: r.via?.name, miss });
+}
+function walkRoute(q, r) {
+  const rt = { id: 'plan', plan: 'walk', kind: 'w', area: q.area, name: r.via ? t('planVia', { p: r.via }) : t('planLoop', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: r.up, top: Math.round(Math.max(...r.alts)), osm: null, ask: askOf(q), via: r.via || '', walkH: r.h };
   finishPlan(rt); analyse(rt); rt.planH = r.h + (q.brk ? 0.75 : 0); rt.brk = q.brk; rt.pause = q.brk ? pauseSpot(rt) : null; rt.startOff = r.startOff;
-  rt.miss = ['peak', 'hut'].find((w) => q.prefs.includes(w) && !r.pois.some((p) => p.type === w)) || null;
+  rt.miss = r.miss;
   rt.pois = r.pois.map((p) => ({ name: p.name, ele: p.ele, type: p.type }));
   return rt;
 }
@@ -216,7 +239,7 @@ async function makeMatch(q) {
   return { ...x.r, plan: 'match', area: q.area, place: q.place, fullH: x.h, off: x.d };
 }
 function finishPlan(rt) { rt.ll = rt.ll.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5)]); rt.alts = rt.alts.map(Math.round); rt.dist = cum(rt.ll); rt.len = Math.round(rt.dist.at(-1)); }
-function savePlan(rt) { const { dist, ...rest } = rt; store.set('sr.plan', rest); }
+function savePlan(rt) { const { dist, ...rest } = rt; if (rest.other) { const { dist: d2, ...o } = rest.other; rest.other = o; } store.set('sr.plan', rest); }
 function revivePlan(p) { return p && { ...p, dist: cum(p.ll) }; }
 
 /* ---------- Anzeige ---------- */
@@ -233,6 +256,7 @@ function planMarks(r) { // Nummern an den Liften, passend zur Liste
   planMk.forEach((m) => m.remove()); planMk = [];
   if (!r?.steps || !map) return;
   let n = 0;
+  if (r.other) { const el = document.createElement('div'); el.className = 'mk-meet'; el.textContent = '🤝'; el.title = `${t('famMeet')}: ${r.pause.name}`; planMk.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(r.pause.c).addTo(map)); }
   for (const s of r.steps) if (s.k !== 'run') { const el = document.createElement('div'); el.className = 'mk-num'; el.textContent = ++n; planMk.push(new maplibregl.Marker({ element: el }).setLngLat(lineAt(r, s.d0, s.d1)[0]).addTo(map)); }
   for (const x of r.tips || []) { const el = document.createElement('div'); el.className = 'mk-tip'; el.textContent = r.pause?.tip === x.id ? '☕' : '🌄'; planMk.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(x.c).addTo(map)); }
 }
@@ -251,20 +275,25 @@ function showPlan(rt) {
 }
 function planStepsHtml(r) {
   let n = 0, paused = false; const total = [];
-  const pause = () => `<li class="tip"><span class="no run">☕</span><span><b>${t('planPause')}${r.pause ? ': ' + esc(r.pause.name) : ''}</b>${r.pause?.tip ? `<br><span class="small">${t('tip_' + r.pause.tip)}</span>` : ''}</span><span class="t">45 min</span></li>`;
+  const pause = () => (r.other ? `<li class="tip"><span class="no run">🤝</span><span><b>${t('famMeet')}: ${esc(r.pause.name)}</b>${r.waitH > 1 / 60 ? `<br><span class="small mut">${t('famWait', { t: fmtDur(r.waitH * 3600000) })}</span>` : ''}</span><span class="t">${r.brk ? '45 min' : ''}</span></li>` : `<li class="tip"><span class="no run">☕</span><span><b>${t('planPause')}${r.pause ? ': ' + esc(r.pause.name) : ''}</b>${r.pause?.tip ? `<br><span class="small">${t('tip_' + r.pause.tip)}</span>` : ''}</span><span class="t">45 min</span></li>`);
   const tips = (r.tips || []).filter((x) => x.id !== r.pause?.tip);
   const mid = r.pause ? r.pause.d : r.dist.at(-1) / 2;
   r.steps.forEach((s) => {
     const min = fmtDur((s.t1 - s.t0) * 1000);
     if (s.k === 'run') total.push(`<li><span class="no run">⛷</span><span>${s.parts.map(pisteTag).join('')}<br><span class="small mut">${t('planRunLbl')} · ${fmtDist(s.m)}${stNote(s.parts.some((p) => p.st === 'closed') ? 'closed' : s.parts.some((p) => p.st === 'unknown') ? 'unknown' : '')}</span></span><span class="t">${min}</span></li>`);
     else total.push(`<li><span class="no">${++n}</span><span><b>${esc(liftName(s))}</b><br><span class="small mut">${s.k === 'dl' ? '↓ ' + fmtN(s.hm) + ' m · ' + t('planLiftDown') : '↑ ' + fmtN(s.hm) + ' m'}${stNote(s.st)}${s.view ? ' · 🌄 ' + t('planHigh') : ''}</span></span><span class="t">${min}</span></li>`);
-    if (r.brk && !paused && s.d1 >= mid) { paused = true; total.push(pause()); }
+    if ((r.brk || r.other) && !paused && s.d1 >= mid - 1) { paused = true; total.push(pause()); }
     while (tips.length && tips[0].d <= s.d1 + 1) { const x = tips.shift(); total.push(`<li class="tip"><span class="no run">🌄</span><span><b>${t('planTip')}: ${esc(x.name)}</b><br><span class="small">${t('tip_' + x.id)}</span></span><span></span></li>`); }
   });
   return `<h3>${t('planSteps')}</h3><ol class="steps">${total.join('')}</ol>`;
 }
+function famCard(r) { // beide Gruppen, Treffpunkt und Zeiten
+  const g = r.group ? [r.other, r] : [r, r.other];
+  return `<div class="card stack"><div class="seg">${g.map((x, i) => `<button data-g="${i}" aria-pressed="${i === r.group}">${t('famGroup', { n: i + 1 })} · ${t('level' + x.lv)}</button>`).join('')}</div>
+    <p>🤝 <b>${t('famMeet')}: ${esc(r.pause.name)}</b><br><span class="small mut">${g.map((x, i) => t('famAt', { n: i + 1, t: fmtDur(x.meetH * 3600000) })).join(' · ')}</span></p><p class="hint">${t('famNote')}</p></div>`;
+}
 /* Was ist offen? Ohne Meldung wird nichts als offen dargestellt. */
-function stCount(r) { const n = { closed: 0, unknown: 0 }, no = []; for (const s of r.steps || []) for (const x of s.k === 'run' ? s.parts : [s]) if (x.st in n) { n[x.st]++; if (x.st === 'closed') no.push(x.label || x.name); } return { ...n, names: [...new Set(no)] }; }
+function stCount(r) { const n = { closed: 0, unknown: 0 }, no = []; for (const s of r.steps || []) for (const x of s.k === 'run' ? s.parts : [s]) if (x.st in n) { n[x.st]++; if (x.st === 'closed') no.push(x.label || x.name || (s.k === 'run' ? `${t('planRunLbl')} (${t('planPiste' + x.grade)})` : t('planLiftUp'))); } return { ...n, names: [...new Set(no)] }; }
 function openInfo(r) { // [Art, Text]
   if (!r.live) return ['warn', t('planOpen')];
   if (r.live.off) return ['warn', t('planOffSeason', { t: stamp(r.live.at) })];
@@ -280,8 +309,12 @@ function openHtml(r) {
 async function recheck(r) {
   if (r?.plan !== 'ski' || !r.steps) return;
   const live = await skiLive(r.place.c), use = live && !live.off ? live : null, st = (m, id) => (use ? use[m].get(id) || 'unknown' : 'none');
-  for (const s of r.steps) if (s.k === 'run') s.parts.forEach((p) => (p.st = st('run', p.id))); else s.st = st('lift', s.id);
-  r.live = live && { at: live.at, sites: live.sites, off: live.off }; savePlan(r);
+  if (r.other && selected?.steps === r.other.steps) r = selected; // inzwischen auf die andere Gruppe umgeschaltet
+  for (const x of r.other ? [r, r.other] : [r]) {
+    for (const s of x.steps) if (s.k === 'run') s.parts.forEach((p) => (p.st = st('run', p.id))); else s.st = st('lift', s.id);
+    x.live = live && { at: live.at, sites: live.sites, off: live.off };
+  }
+  savePlan(r);
   if (mode === 'map' && selected === r) { const top = $('sheetBody').scrollTop; renderDetail(); $('sheetBody').scrollTop = top; }
   const [c, text] = openInfo(r); if (c === 'warn bad') toast(text, 9000);
 }
@@ -293,12 +326,14 @@ function renderPlan() {
   else { if (r.miss) warn.push(t('planMiss_' + r.miss)); if (month < 4 || month > 9) warn.push(t('planWinter')); warn.push(t('planTrail')); }
   body.innerHTML = `<div class="stack">
     <div class="row" style="flex-wrap:nowrap;gap:12px">${gradeBadge(r)}<div style="flex:1;min-width:0"><h2>${esc(title(r))}</h2><span class="small mut">✨ ${t('planMade')}</span></div><button class="icon" id="dClose" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
+    ${r.other ? famCard(r) : ''}
     <div class="stats">${ski ? stat(fmtDur(r.planH * 3600000), 'duration') + stat(fmtDist(S.runM), 'planPistes') + stat(S.lifts, 'lifts') + stat(fmtN(Math.round(S.down)) + ' m', 'planDown', 'dnc') + stat(fmtN(r.top) + ' m', 'highest')
     : stat(fmtDur((match ? r.fullH : r.planH) * 3600000), 'timeForYou') + stat(fmtDist(r.len), 'length') + stat(fmtN(r.gain) + ' m', 'ascent', 'upc') + stat(fmtN(r.top) + ' m', 'highest') + stat(r.steep + '°', 'steepest') + stat(t(r.loop ? 'loop' : 'oneWay'), 'type')}</div>
     ${mix.length ? `<div><div class="mix">${mix.map((x) => `<i style="flex:${x.m};background:${PISTE_COL[x.g]}"></i>`).join('')}</div><p class="hint">${mix.map((x) => `${t('planPiste' + x.g)} ${fmtDist(x.m)}`).join(' · ')}</p></div>` : ''}
     ${ski ? '' : lawForRoute(r)}
     ${ski ? openHtml(r) : ''}
     <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
+    ${shareBtn(r)}
     <div class="row"><button class="btn alt" id="pAgain" style="flex:1">↻ ${t('planOther')}</button><button class="btn alt" id="pEdit" style="flex:1">${t('planEdit')}</button></div>
     <button class="btn alt wide" id="pPdf">📄 ${t('planPdf')}</button>
     ${gpxBtn()}
@@ -309,6 +344,8 @@ function renderPlan() {
     ${r.pois?.length ? `<div><h3>${t('planOnWay')}</h3><p class="mut">${r.pois.slice(0, 8).map((p) => `${p.type === 'hut' ? '🏠' : '⛰️'} ${esc(p.name)}${p.ele ? ' (' + fmtN(p.ele) + ' m)' : ''}`).join('<br>')}</p></div>` : ''}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
     <p class="hint">${t('dataNote')}</p></div>`;
+  bindShare(r);
+  body.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { if (+b.dataset.g === r.group) return; const n = swapGroup(r); savePlan(n); showPlan(n); }));
   $('dClose').onclick = () => { selected = null; setSel(null); renderSheet(); };
   $('dNav').onclick = () => { navRoute = r; showTab('rec'); recheck(r); };
   $('d3d').onclick = () => { if (!terrainOn) setTerrain(true); fitRoute(r, { pitch: 65, bearing: -20, maxZoom: 13.5, duration: 1600 }); };
@@ -319,7 +356,8 @@ function renderPlan() {
   requestAnimationFrame(() => profileChart($('prof'), $('profInfo'), r));
 }
 function ensureQ(r) { // nach einem Neuladen gibt es den Fragebogen noch nicht
-  if (planQ && planQ.area === r.area) return;
+  if (planQ && planQ.area === r.area && (!r.ask || (planQ.seed === r.ask.seed && planQ.place.name === r.place.name))) return;
+  if (r.ask) { planQ = { ...r.ask, two: !!r.ask.level2, level2: r.ask.level2 || Math.max(1, r.ask.level - 1), area: r.area, place: r.place, starts: null }; if (r.area === 'ski') loadStarts(); return; }
   planQ = { area: r.area, place: r.place, level: levelOf(r.area), hours: Math.max(1, Math.round((r.planH || r.fullH) * 2) / 2), prefs: r.area === 'ski' && r.brk ? ['explore', 'hut'] : ['explore'], brk: !!r.brk, start: null, seed: 1, starts: null };
   if (r.area === 'ski') loadStarts();
 }

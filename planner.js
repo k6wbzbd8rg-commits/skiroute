@@ -1,6 +1,7 @@
 'use strict';
 /* Routenplaner: baut aus Fragebogen-Angaben eine individuelle Route.
    planSki  – Rundtour durchs Skigebiet: Lifte und Pisten werden zu einem Netz verbunden.
+   planGroups – zwei Skirunden für unterschiedliches Können mit gemeinsamem Treffpunkt.
    planWalk – Rundweg zu Fuß auf dem Netz der markierten Wege.
    Reine Rechenlogik ohne Oberfläche, damit sie sich einzeln testen lässt. */
 const Planner = (() => {
@@ -247,7 +248,81 @@ const Planner = (() => {
     });
     ski(best.fin);
     steps.forEach((s, i) => (s.d1 = i + 1 < steps.length ? steps[i + 1].d0 : d));
-    return { ll, alts, steps, stat, len: Math.round(d), time: t, sig: chain.map((s) => LF[s.li].l.id + (LF[s.li].down ? '-' : '')).join() };
+    return { ll, alts, steps, stat, len: Math.round(d), time: t, code: encodeSki(G, chain, best.fin), sig: chain.map((s) => LF[s.li].l.id + (LF[s.li].down ? '-' : '')).join() };
+  }
+
+  /* ---------- Fertige Runde als Zahlenliste, zum Verschicken im Link ---------- */
+  /* Pisten und Lifte stehen mit ihrer OpenStreetMap-Nummer darin. So bleibt die Runde gleich, auch wenn sich dieser Planer ändert. */
+  const idNum = (id) => +id.slice(1) * 2 + (id[0] === 'r' ? 1 : 0), numId = (n) => (n % 2 ? 'r' : 'w') + Math.floor(n / 2);
+  function encodeSki(G, chain, fin) {
+    const ids = new Map(), body = [], ix = (id) => { if (!ids.has(id)) ids.set(id, ids.size); return ids.get(id); };
+    const path = (p) => {
+      if (!p) return body.push(-1);
+      const segs = [];
+      for (const x of p.nodes) { const s = segs[segs.length - 1], a = G.pos[x], id = G.pid[x]; if (s && s.id === id && Math.abs(a - s.b) === 1 && (s.a === s.b || Math.sign(a - s.b) === Math.sign(s.b - s.a))) s.b = a; else segs.push({ id, a, b: a }); }
+      body.push(Math.round(p.time), segs.length); for (const s of segs) body.push(ix(G.runs[s.id].r.id), s.a, s.b - s.a);
+    };
+    for (const s of chain) { path(s.path); body.push(ix(G.LF[s.li].l.id) * 2 + (G.LF[s.li].down ? 1 : 0)); }
+    path(fin);
+    return [ids.size, ...[...ids.keys()].map(idNum), chain.length, ...body];
+  }
+  /* Gegenstück: null, wenn die Liste kaputt ist oder es eine Piste oder einen Lift nicht mehr gibt */
+  function restoreSki(G, code, o) {
+    let i = 0; const next = () => { const v = code[i++]; if (!Number.isInteger(v)) throw new Error('code'); return v; };
+    try {
+      const ids = Array.from({ length: Math.min(500, next()) }, () => numId(next())), runOf = new Map(G.runs.map((q, k) => [q.r.id, k])), n = next(), chain = [];
+      const path = () => {
+        const time = next(); if (time < 0) return null;
+        const nodes = []; let dist = 0;
+        for (let k = next(); k > 0; k--) {
+          const run = G.runs[runOf.get(ids[next()])], a = next(), d = next(), b = a + d;
+          if (!run || a < 0 || b < 0 || a >= run.n || b >= run.n) throw new Error('run');
+          for (let p = a, s = Math.sign(d) || 1; ; p += s) { const x = run.base + p; if (p !== a) dist += Math.hypot(G.P[x][0] - G.P[x - s][0], G.P[x][1] - G.P[x - s][1]); nodes.push(x); if (p === b) break; }
+        }
+        return { nodes, dist, time, segs: [], cells: [] };
+      };
+      if (n < 1 || n > 200) return null;
+      for (let k = 0; k < n; k++) { const p = path(), v = next(), li = G.LF.findIndex((f) => f.l.id === ids[Math.floor(v / 2)] && f.down === (v % 2 === 1)); if (li < 0) return null; chain.push({ li, path: p }); }
+      return assemble(G, chain, { fin: path() }, o);
+    } catch { return null; }
+  }
+
+  /* ---------- Zwei Gruppen mit gemeinsamem Treffpunkt ---------- */
+  const MEET_WAIT = 1800; // länger als 30 min soll niemand warten
+  /* Stellen, an denen man wirklich steht: Hütten direkt an einer Abfahrt und Bergstationen. Hütten unter einem Lift zählen nicht. */
+  function stops(G, r, huts) {
+    const P = r.ll.map(G.xy), d = [0], out = []; for (let i = 1; i < P.length; i++) d.push(d[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    r.steps.forEach((s) => {
+      if (s.k !== 'run') { if (s.k === 'lift') out.push({ key: 'l' + s.id, type: 'lift', name: s.name, t: s.t1, i: d.findIndex((x) => x >= s.d1 - 1) }); return; }
+      const near = new Map();
+      for (let i = 0; i < P.length; i++) { if (d[i] < s.d0 || d[i] > s.d1) continue; for (const h of huts) { const m = Math.hypot(h.p[0] - P[i][0], h.p[1] - P[i][1]); if (m < 120 && !(near.get(h)?.m <= m)) near.set(h, { m, i }); } }
+      for (const [h, q] of near) out.push({ key: 'h' + h.c.join(), type: 'hut', name: h.name, c: h.c, i: q.i, t: s.t0 + (s.t1 - s.t0) * (d[q.i] - s.d0) / Math.max(1, s.d1 - s.d0) });
+    });
+    for (const x of out) { x.d = d[x.i]; x.c = x.c || r.ll[x.i]; }
+    return out;
+  }
+  /* o: wie planSki, dazu level2. huts: [{c, name}]. Liefert {a, b, meet} oder null. */
+  function planGroups(G, o, huts) {
+    const hs = huts.map((h) => ({ ...h, p: G.xy(h.c) })), T = o.hours * 3600 - (o.breakMin || 0) * 60;
+    const calm = (l) => (o.level !== o.level2 && l === Math.min(o.level, o.level2) ? o.prefs.filter((p) => p !== 'freeride' && p !== 'sport') : o.prefs); // die schwächere Gruppe fährt nicht die Vorlieben der stärkeren
+    const tries = (level, ks) => ks.map((k) => planSki(G, { ...o, level, prefs: calm(level), seed: (o.seed - 1) * 6 + 1 + k })).filter(Boolean).map((r) => ({ r, s: stops(G, r, hs) }));
+    let A = [], B = [], best = null;
+    for (const ks of [[0, 1, 2], [3, 4, 5]]) { // erst wenige Runden, nur ohne Treffpunkt weitersuchen
+      A = A.concat(tries(o.level, ks)); B = o.level === o.level2 ? A : B.concat(tries(o.level2, ks)); best = meetOf(A, B, T);
+      if (best) break;
+    }
+    return best;
+  }
+  function meetOf(A, B, T) {
+    let best = null;
+    for (const a of A) for (const b of B) for (const x of a.s) for (const y of b.s) {
+      if (x.key !== y.key) continue;
+      const wait = Math.abs(x.t - y.t), mid = (x.t + y.t) / 2;
+      if (wait > MEET_WAIT || x.t < T * 0.2 || y.t < T * 0.2 || x.t > T * 0.8 || y.t > T * 0.8) continue;
+      const cost = wait + Math.abs(mid - T / 2) * 0.35 + (x.type === 'hut' ? 0 : 900) + (x.name ? 0 : 600) + Math.max(0, T * 0.8 - a.r.time) * 0.3 + Math.max(0, T * 0.8 - b.r.time) * 0.3;
+      if (!best || cost < best.cost) best = { cost, a: a.r, b: b.r, meet: { type: x.type, name: x.name, c: x.c, a: { d: x.d, t: x.t }, b: { d: y.d, t: y.t } } };
+    }
+    return best;
   }
 
   /* ---------- Zu Fuß: Wegenetz ---------- */
@@ -331,6 +406,6 @@ const Planner = (() => {
     const pick = []; for (const r of res) { if (pick.length >= 6) break; if (pick.every((q) => { let c = 0, tot = 0; for (const e of r.set) { tot += e.m; if (q.set.has(e)) c += e.m; } return c / tot < 0.6; })) pick.push(r); }
     return pick;
   }
-  return { buildSki, skiStarts, planSki, buildWalk, planWalk };
+  return { buildSki, skiStarts, planSki, planGroups, restoreSki, buildWalk, planWalk };
 })();
 if (typeof module !== 'undefined') module.exports = Planner;

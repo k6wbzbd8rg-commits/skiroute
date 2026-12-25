@@ -1,7 +1,7 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
-const V = 'sr-v7';
+const V = 'sr-v8';
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
-const CORE = ['./', 'index.html', 'style.css', 'app.js', 'planner.js', 'status.js', 'plan-ui.js', 'plan-pdf.js', 'safety.js', 'track.js', 'replay.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
+const CORE = ['./', 'index.html', 'style.css', 'app.js', 'planner.js', 'status.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'track.js', 'replay.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== DATA).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
