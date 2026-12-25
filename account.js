@@ -78,19 +78,19 @@ async function my(path, opt) { // Anfrage im Namen des angemeldeten Nutzers
 /* ---------- Abgleich ---------- */
 const SHARED = ['sr.hazards', 'sr.friends']; // Listen, die neben dem Profil mit ins Konto gehen
 const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
-const snapOf = (d) => { const { area: _, ...p } = d.profile || {}; return JSON.stringify(canon({ ...d, profile: p })); }; // der zuletzt offene Bereich zählt nicht als Änderung
+const snapOf = (d) => JSON.stringify(canon(d));
+const DEVICE = ['geo', 'apps', 'splitNew', 'area']; // gilt je Gerät: Standort-Freigabe, eingerichtete Apps und deren Sportart
+const deviceOnly = (p) => Object.fromEntries(DEVICE.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
 function localSettings() {
-  const { geo: _, ...p } = store.get('sr.profile', {}), d = { profile: p }; // die Standort-Freigabe gilt je Gerät
-  for (const k of SHARED) { const l = store.get(k, null); if (l) d[k] = l; }
+  const p = store.get('sr.profile', {}); for (const k of DEVICE) delete p[k];
+  const d = { profile: p }; for (const k of SHARED) { const l = store.get(k, null); if (l) d[k] = l; }
   return d;
 }
 function applySettings(d, first) {
-  const { geo } = profile, fresh = first && !rec;
-  profile = Object.assign({}, DEFAULT_PROFILE, d.profile, { geo, area: fresh && d.profile.area || profile.area });
-  profile.levels = Object.assign({}, DEFAULT_PROFILE.levels, profile.levels);
-  store.set('sr.profile', profile);
+  const own = deviceOnly(profile);
+  if (first && d.profile.onboarded && !isOnboarded()) own.apps = { ski: { on: true }, tour: { on: true }, ...own.apps, [APP.id]: { ...own.apps?.[APP.id], on: true } }; // im Konto schon eingerichtet
+  store.set('sr.profile', { ...d.profile, ...own }); loadProfile();
   for (const k of SHARED) if (d[k]) store.set(k, d[k]);
-  if (fresh && AREAS[profile.area]) { area = profile.area; renderAreas(); }
   renderAvatar(); drawHazards(); if (mapReady) refreshRoutes();
 }
 function mergeSettings(own, other) { // own gewinnt beim Profil, Listen werden vereinigt
@@ -228,10 +228,9 @@ function codeDialog(email, done) {
 function leaveOther(uid) {
   const S = store.get('sr.sync', null); if (!uid || !S || S.uid === uid) return;
   dropTours(new Set(Object.keys(S.revs)));
-  dropSettings(); profile = Object.assign({}, DEFAULT_PROFILE, store.get('sr.profile', {})); profile.levels = { ...DEFAULT_PROFILE.levels };
+  dropSettings(); loadProfile();
 }
-function dropSettings() { const { geo } = profile; // apps: welche App auf diesem Gerät schon eingerichtet ist
-  store.set('sr.profile', { onboarded: true, area: profile.area, geo, apps: profile.apps }); for (const k of [...SHARED, 'sr.sync', 'sr.edits']) store.del(k); }
+function dropSettings() { store.set('sr.profile', { onboarded: true, ...deviceOnly(profile) }); for (const k of [...SHARED, 'sr.sync', 'sr.edits']) store.del(k); }
 
 /* ---------- Abmelden und Konto löschen ---------- */
 function ask(title, text, ok, red, run) {
@@ -243,7 +242,7 @@ async function logout() {
   const ok = await syncNow(), revs = store.get('sr.sync', null)?.revs || {};
   if (!ok || rec || !store.get('sr.tours', []).every((x) => revs[x.id]) || Object.keys(queued()).length) return toast(t(rec ? 'acRec' : 'acLogoutNo'), 6000);
   clearTimeout(syncLater); const at = session()?.at;
-  store.del('sr.session'); store.del('sr.tours'); store.del('sr.plan'); dropSettings();
+  store.del('sr.session'); store.del('sr.tours'); store.del('sr.plan'); store.del('sr.tour.plan'); dropSettings();
   await cloud('/auth/v1/logout?scope=local', { method: 'POST', token: at }).catch(() => {}); // auf dem Handy ist die Anmeldung schon weg
   location.reload();
 }
@@ -278,9 +277,8 @@ const bindSavedHint = () => { if ($('acHint')) $('acHint').onclick = () => { nav
 function startAccount() {
   if (!CLOUD_ON) return;
   syncSoon(1500);
-  addEventListener('storage', (e) => { // ein zweites Fenster hat sich angemeldet, abgemeldet oder das Profil geändert
+  addEventListener('storage', (e) => { // die andere App oder ein zweites Fenster hat sich an- oder abgemeldet; das Profil lädt app.js selbst neu
     if (e.key === 'sr.session' && !rec && JSON.parse(e.oldValue)?.uid !== JSON.parse(e.newValue)?.uid) location.reload();
-    if (e.key === 'sr.profile' && e.newValue && session()) { profile = Object.assign({}, DEFAULT_PROFILE, JSON.parse(e.newValue)); profile.levels = Object.assign({}, DEFAULT_PROFILE.levels, profile.levels); renderAvatar(); }
   });
   addEventListener('online', () => syncSoon(500));
   document.addEventListener('visibilitychange', () => { if (session()) document.hidden ? syncNow() : syncSoon(1000); });

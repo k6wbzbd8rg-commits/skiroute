@@ -29,17 +29,18 @@ const ROUTE_COL = '#ff1fc7'; // Pink: so ist keine Piste eingezeichnet
 const PLAN_PREFS = { ski: ['explore', 'easy', 'sport', 'freeride', 'view', 'hut'], walk: ['explore', 'easy', 'peak', 'hut'] };
 const PREF_EM = { explore: '🧭', easy: '😌', sport: '💪', freeride: '❄️', peak: '⛰️', hut: '🏠', view: '🌄' };
 const planMode = () => (area === 'ski' ? 'ski' : area === 'wandern' || area === 'trail' ? 'walk' : 'match');
+const lastPlan = () => store.get(appKey('plan'), null) || store.get('sr.plan', null); // vor der Teilung gab es nur einen Speicherplatz
 let planQ = null, planNet = null, planMk = [];
 
 function planTeaser() {
   if (AREAS[area].soon) return '';
-  const last = store.get('sr.plan', null);
+  const last = lastPlan();
   return `<button class="planbtn" id="planOpen"><span class="em">✨</span><span><b>${t('planBtn')}</b><span>${t(area === 'ski' ? 'planBtnSki' : 'planBtnWalk')}</span></span></button>
     ${last && last.area === area ? `<button class="btn alt wide" id="planLast">${t('planLast')}: ${esc(last.name)}</button>` : ''}`;
 }
 function bindTeaser() {
   if ($('planOpen')) $('planOpen').onclick = () => planDialog();
-  if ($('planLast')) $('planLast').onclick = () => { const r = revivePlan(store.get('sr.plan', null)); showPlan(r); recheck(r); };
+  if ($('planLast')) $('planLast').onclick = () => { const r = revivePlan(lastPlan()); showPlan(r); recheck(r); };
 }
 
 /* ---------- Fragebogen ---------- */
@@ -239,7 +240,7 @@ async function makeMatch(q) {
   return { ...x.r, plan: 'match', area: q.area, place: q.place, fullH: x.h, off: x.d };
 }
 function finishPlan(rt) { rt.ll = rt.ll.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5)]); rt.alts = rt.alts.map(Math.round); rt.dist = cum(rt.ll); rt.len = Math.round(rt.dist.at(-1)); }
-function savePlan(rt) { const { dist, ...rest } = rt; if (rest.other) { const { dist: d2, ...o } = rest.other; rest.other = o; } store.set('sr.plan', rest); }
+function savePlan(rt) { const { dist, ...rest } = rt; if (rest.other) { const { dist: d2, ...o } = rest.other; rest.other = o; } store.set(appKey('plan'), rest); }
 function revivePlan(p) { return p && { ...p, dist: cum(p.ll) }; }
 
 /* ---------- Anzeige ---------- */

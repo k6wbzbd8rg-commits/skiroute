@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="de" data-app="tour">
+<head>
+<meta charset="utf-8">
+<base href="../">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08171a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>GipfelRoute: Skitouren und Trailrunning in den Alpen</title>
+<meta name="description" content="Skitouren, Trailrunning und Schneeschuhtouren in den Alpen, passend zu deinem Können. Mit Lawinenlage, Hangneigung und Aufnahme per GPS.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GipfelRoute">
+<meta property="og:title" content="GipfelRoute: deine Tour auf den Berg">
+<meta property="og:description" content="Skitouren und Trails nach deinem Können, mit Lawinenlage und Hangneigung. Kostenlos und ohne Anmeldung.">
+<meta property="og:url" content="https://k6wbzbd8rg-commits.github.io/skiroute/touren/">
+<meta property="og:image" content="https://k6wbzbd8rg-commits.github.io/skiroute/touren/vorschau.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="touren/manifest.webmanifest">
+<link rel="icon" href="touren/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touren/icon-192.png">
+<link rel="stylesheet" href="maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<!-- Oben: Suche und Bereiche -->
+<div id="topbar">
+  <div class="searchrow">
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="q" type="search" autocomplete="off" enterkeyhint="search">
+      <button id="qClear" class="icon" hidden aria-label="×">×</button>
+    </div>
+    <button id="avatar" class="avatar" aria-label="Profil"></button>
+  </div>
+  <div id="qres" class="qres" hidden></div>
+  <div id="areas" class="areas" role="tablist"></div>
+</div>
+
+<!-- Karten-Knöpfe -->
+<div id="mapctl">
+  <button id="bLayers" class="fab" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg></button>
+  <button id="b3d" class="fab txt">3D</button>
+  <button id="bLocate" class="fab"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+</div>
+<div id="layerMenu" class="menu" hidden></div>
+<div id="banner" class="banner" hidden></div>
+
+<!-- Blatt unten -->
+<div id="sheet" class="sheet" data-s="1">
+  <button class="grab" id="grab" aria-label=""></button>
+  <div id="sheetBody"></div>
+</div>
+
+<!-- Ganzseitige Bereiche -->
+<section id="pLog" class="page" hidden></section>
+<section id="pSafe" class="page" hidden></section>
+<section id="pProfile" class="page" hidden></section>
+
+<nav id="tabs"></nav>
+
+<div id="dlg" class="dlg" hidden><div class="dlgcard" id="dlgBody" role="dialog" aria-modal="true"></div></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="maplibre-gl.js"></script>
+<script src="apps.js"></script>
+<script src="i18n.js"></script>
+<script src="planner.js"></script>
+<script src="status.js"></script>
+<script src="plan-ui.js"></script>
+<script src="safety.js"></script>
+<script src="plan-pdf.js"></script>
+<script src="share.js"></script>
+<script src="track.js"></script>
+<script src="replay.js"></script>
+<script src="config.js"></script>
+<script src="account.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

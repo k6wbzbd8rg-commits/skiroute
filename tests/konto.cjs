@@ -73,7 +73,7 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   const on = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8').replace(/supabaseUrl: '[^']*'/, `supabaseUrl: '${base}'`).replace(/supabaseKey: '[^']*'/, "supabaseKey: 'sb_publishable_test'").replace(/betreiber: \{.*\}/, "betreiber: { name: 'Test Person', anschrift: 'Weg 1', email: 'a@b.de' }");
   const off = on.replace('sb_publishable_test', '');
   const browser = await chromium.launch(), errors = [];
-  const phone = async (tours, config = on, profile = { onboarded: true, area: 'ski', levels: { ski: 3 } }) => {
+  const phone = async (tours, config = on, profile = { onboarded: true, area: 'ski', levels: { ski: 3 }, apps: { ski: { on: true }, tour: { on: true } } }) => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, locale: 'de-DE' });
     await ctx.route((u) => u.hostname !== '127.0.0.1', (r) => r.abort());
     await ctx.route('**/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: config }));
@@ -106,7 +106,7 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   /* Zweites Handy, über „Ich habe schon ein Konto“ beim ersten Start */
   const b = await phone(null, on, null); await b.click('#oAcc'); await code(b, 'a@test.de');
   await b.waitForFunction(() => $('dlg').hidden, null, { timeout: 5000 }).catch(() => {});
-  check('Zweites Handy bekommt Touren und Können', (await ids(b)) === 't2,t1' && await b.evaluate(() => levelOf('ski') === 3 && area === 'ski' && profile.onboarded && $('dlg').hidden));
+  check('Zweites Handy bekommt Touren und Können', (await ids(b)) === 't2,t1' && await b.evaluate(() => levelOf('ski') === 3 && area === 'ski' && isOnboarded() && $('dlg').hidden));
 
   /* Neue Tour ohne Netz, später gesichert */
   offline = true;
@@ -138,14 +138,17 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   await a.evaluate(() => { dropTours(new Set(['k1'])); tourDeleted('k1'); return syncNow(); }); await psql("delete from tours where id in ('k1','d1')"); // aufräumen für die nächsten Prüfungen
   await a.evaluate(() => syncNow()); await b.evaluate(() => { dropTours(new Set(['k1'])); return syncNow(); });
 
-  /* Zwei Fenster auf demselben Handy gleichen gleichzeitig ab */
-  const b2 = await b.context().newPage(); b2.on('pageerror', (e) => errors.push(e.message)); await b2.goto(base); await b2.waitForFunction(() => mapReady, null, { timeout: 60000 });
+  /* Zwei Fenster auf demselben Handy, eins davon GipfelRoute, gleichen gleichzeitig ab */
+  const b2 = await b.context().newPage(); b2.on('pageerror', (e) => errors.push(e.message)); await b2.goto(base + 'touren/'); await b2.waitForFunction(() => mapReady, null, { timeout: 60000 });
+  check('Zweite App: schon angemeldet und eingerichtet', await b2.evaluate(() => APP.id === 'tour' && !!session() && isOnboarded() && $('dlg').hidden));
+  await b2.click('#tabs [data-t="profile"]'); check('Zweite App: Konto und Impressum erreichbar', !!(await b2.$('#acOut')) && (await b2.$eval('#acCard a', (x) => x.href)) === base + 'rechtliches.html');
   await b.evaluate((x) => saveTours([x, ...store.get('sr.tours', [])]), mk('w1', 20, 7));
   await b2.evaluate(() => { profile.name = 'Fenster 2'; saveProfile(); });
   const both = await Promise.all([b, b2].map((p) => p.evaluate(() => syncNow())));
   await b.evaluate(() => { profile.levels.wandern = 4; saveProfile(); return syncNow(); });
   check('Zwei Fenster: beide abgeglichen, keine Änderung verloren', both.every(Boolean) && (await count("select count(*) from tours where id='w1'")) === 1 && (await b2.evaluate(() => { const p = store.get('sr.profile', {}); return p.name === 'Fenster 2' && p.levels.wandern === 4 && profile.levels.wandern === 4; })));
   await b2.evaluate(() => { dropTours(new Set(['w1'])); tourDeleted('w1'); return syncNow(); }); check('Löschen im zweiten Fenster gilt', !(await ids(b)).includes('w1'));
+  check('Geräte-Angaben bleiben auf dem Gerät', (await count("select count(*) from settings where data->'profile' ?| array['apps','geo','area','splitNew']")) === 0);
   await b2.close(); await psql("delete from tours where id='w1'"); await a.evaluate(() => syncNow());
 
   /* Abgelaufener Zugang wird erneuert, auch bei zwei Anfragen gleichzeitig nur einmal */
@@ -165,7 +168,9 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   /* Abmelden */
   await a.click('#acOut'); await Promise.all([a.waitForEvent('load'), a.click('#acYes')]); await a.waitForFunction(() => typeof store !== 'undefined' && !store.get('sr.session', null) && mapReady, null, { timeout: 60000 });
   check('Abmelden räumt das Handy auf, Konto behält alles', (await ids(a)) === '' && (await count('select count(*) from tours')) === 4);
-  await login(a, 'a@test.de'); check('Wieder anmelden bringt alles zurück', (await ids(a)) === 't3,t2,t1');
+  const a2 = await a.context().newPage(); await a2.goto(base + 'touren/'); await a2.waitForFunction(() => mapReady, null, { timeout: 60000 });
+  const again = a2.waitForEvent('load', { timeout: 15000 }).then(() => true, () => false);
+  await login(a, 'a@test.de'); check('Anmelden lädt die andere App neu', await again); await a2.close(); check('Wieder anmelden bringt alles zurück', (await ids(a)) === 't3,t2,t1');
 
   /* Konto löschen */
   await a.click('#acDel'); await a.click('#acYes'); await a.waitForFunction(() => $('toast').textContent === t('acDeleted'));

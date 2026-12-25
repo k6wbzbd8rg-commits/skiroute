@@ -2,8 +2,7 @@
 /* Teilen, Freunde und Rangliste ohne Server: Alles Nötige steckt im Link hinter dem #.
    Dieser Teil der Adresse wird nicht an den Webserver übertragen. */
 
-const LINK_BASE = 'https://k6wbzbd8rg-commits.github.io/skiroute/';
-const linkUrl = (data, nums) => (location.protocol === 'https:' ? location.origin + location.pathname : LINK_BASE) + '#s=' + packLink(data) + (nums ? '.' + packNums(nums) : '');
+const linkUrl = (data, nums) => shareBase() + '#s=' + packLink(data) + (nums ? '.' + packNums(nums) : '');
 function packLink(data) {
   const bytes = new TextEncoder().encode(JSON.stringify(data));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -75,14 +74,16 @@ function openLink(href) {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   const d = unpackLink(m[1]);
   if (rec) { toast(t('recNote')); return true; } // laufende Aufnahme nicht stören
+  const sport = d && (d[0] === 's' ? 'ski' : 'wt'.includes(d[0]) ? d[1] : null); // Sportart der anderen App: Link dort öffnen, auch alte Links von vor der Teilung
+  if (sport && Object.hasOwn(AREAS, sport) && !isMine(sport)) { location.replace(appUrl(OTHER) + m[0]); return true; }
   const ok = d && ({ s: openSkiLink, w: openWalkLink, t: openTourLink, f: openFriendLink })[d[0]]?.(d, unpackNums(m[2] || ''));
   if (ok) linkOpened = true; else toast(t('shareBad'), 6000);
   return !!ok;
 }
 async function mapLoaded() { for (let i = 0; i < 150 && !mapReady; i++) await new Promise((r) => setTimeout(r, 100)); await placesReady; return mapReady && !!PLACES; }
-function useArea(a) { selected = null; setSel(null); area = a; profile.area = a; saveProfile(); renderAreas(); showTab('map'); }
+function useArea(a) { selected = null; setSel(null); setArea(a); showTab('map'); }
 const loadingDialog = () => openDialog(`<h2>${t('shareLoading')}</h2><div class="bar"><i style="width:40%"></i></div>`);
-function linkFailed() { closeDialog(); toast(t('shareGone'), 7000); if (!profile.onboarded) onboarding(0); }
+function linkFailed() { closeDialog(); toast(t('shareGone'), 7000); if (!isOnboarded()) onboarding(0); }
 
 /* Angaben prüfen; was fehlt oder unbekannt ist, bekommt einen üblichen Wert */
 function readAsk(a, area, place, c) {
@@ -134,9 +135,9 @@ function openTourLink([, a, id, lon, lat]) {
 
 /* ---------- Freunde und Rangliste ---------- */
 /* Einladung: ['f', Id, Name, Saison, Tage, Abfahrt, Aufstieg, Zeitpunkt] */
-const RANKS = ['days', 'down', 'up']; // bewusst kein Tempo: Das würde zum Rasen verleiten
+const RANKS = APP.ranks; // bewusst kein Tempo: Das würde zum Rasen verleiten
 const seasonOf = (ms) => { const d = new Date(ms); return d.getFullYear() - (d.getMonth() < 8 ? 1 : 0); }; // Saison ab September
-let rankBy = 'days';
+let rankBy = RANKS[0];
 function myId() { if (!profile.fid) { profile.fid = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(36).padStart(2, '0')).join(''); saveProfile(); } return profile.fid; }
 function myStats(now = Date.now()) {
   const s = { season: seasonOf(now), down: 0, up: 0 }, days = new Set();
@@ -170,7 +171,7 @@ function bindFriends() {
   $('frInvite').onclick = () => (profile.name ? invite() : askName(invite));
   $('frOpen').onclick = () => { if (!openLink($('frLink').value)) toast(t('shareBad')); };
 }
-function invite() { const s = myStats(); return sendLink('SkiRoute', t('frText'), linkUrl(['f', myId(), profile.name, s.season, s.days, s.down, s.up, Date.now()])); }
+function invite() { const s = myStats(); return sendLink(APP.name, t('frText_' + APP.id), linkUrl(['f', myId(), profile.name, s.season, s.days, s.down, s.up, Date.now()])); }
 function askName(then) {
   openDialog(`<h2>${t('yourName')}</h2><p class="mut">${t('frNeedName')}</p><input type="text" id="frName" maxlength="40" aria-label="${t('yourName')}"><button class="btn wide" id="frNameOk">${t('frInvite')}</button><button class="btn alt wide" id="frNameX">${t('cancel')}</button>`);
   $('frNameX').onclick = closeDialog;
@@ -179,7 +180,7 @@ function askName(then) {
 function openFriendLink([, id, name, season, days, down, up, at]) {
   const f = { id: str(id, 24), name: str(name, 40), season: num(season, 2020, 2100), days: num(days, 0, 366), down: num(down, 0, 1e7), up: num(up, 0, 1e7), at: num(at, 1.6e12, Date.now() + 864e5) };
   if (!/^\w{8,24}$/.test(f.id) || [f.season, f.days, f.down, f.up, f.at].some((v) => v === null)) return false;
-  if (f.id === profile.fid) { toast(t('frOwn'), 6000); if (!profile.onboarded) onboarding(0); return true; }
+  if (f.id === profile.fid) { toast(t('frOwn'), 6000); if (!isOnboarded()) onboarding(0); return true; }
   const n = f.name || t('frFriend');
   const add = () => {
     const list = friends(), i = list.findIndex((x) => x.id === f.id);
@@ -190,10 +191,10 @@ function openFriendLink([, id, name, season, days, down, up, at]) {
     <div class="stats">${RANKS.map((k) => `<div class="stat"><b>${rankVal(f, k)}</b><span>${t('frBy_' + k)}</span></div>`).join('')}</div>
     ${profile.name ? '' : `<label class="f">${t('yourName')}<input type="text" id="frName" maxlength="40"></label>`}
     <button class="btn wide" id="frYes">${t('frAccept')}</button><button class="btn alt wide" id="frAdd">${t('frOnly')}</button><button class="btn alt wide" id="frNo">${t('cancel')}</button><p class="hint">${t('frHow')}</p>`);
-  const done = () => { closeDialog(); if (!profile.onboarded) onboarding(0); };
+  const done = () => { closeDialog(); if (!isOnboarded()) onboarding(0); };
   $('frYes').onclick = async () => {
     if (!profile.name) { const v = $('frName').value.trim(); if (!v) { $('frName').focus(); return toast(t('frNeedName')); } profile.name = v; saveProfile(); renderAvatar(); }
-    closeDialog(); add(); await invite(); if (!profile.onboarded && $('dlg').hidden) onboarding(0);
+    closeDialog(); add(); await invite(); if (!isOnboarded() && $('dlg').hidden) onboarding(0);
   };
   $('frAdd').onclick = () => { add(); done(); };
   $('frNo').onclick = done;
