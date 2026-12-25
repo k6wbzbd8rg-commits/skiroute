@@ -28,6 +28,13 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   for (const k of ['log', 'rec', 'safe', 'profile', 'map']) await page.click(`#tabs [data-t="${k}"]`);
   check('Kein Text ohne Übersetzung', await page.evaluate(() => Object.values(I18N).every((v) => v.length === LANGS.length && v.every(Boolean))));
 
+  /* Suche: Bindestrich egal, Profil-Knopf bleibt im Bild */
+  const hut = await page.evaluate(() => PLACES.huts.map((h) => h[2]).find((n) => /^[A-Z][a-z]+-[A-Z][a-z]+-H/.test(n)));
+  await page.fill('#q', hut.replace(/-/g, ' ')); await page.waitForTimeout(500);
+  check('Suche ohne Bindestrich', (await page.textContent('#qres')).includes(hut), hut);
+  check('Profil-Knopf bleibt im Bild', await page.evaluate(() => $('avatar').getBoundingClientRect().right <= innerWidth));
+  await page.click('#qClear');
+
   /* Skitag: Lift, Abfahrt, Lift, Abfahrt; danach im Tal speichern */
   const drive = (legs) => page.evaluate(async (legs) => {
     let t = rec.testT || Date.now(), lat = rec.testLat || 46.98;

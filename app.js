@@ -453,7 +453,7 @@ function profileChart(cv, info, r) {
 }
 
 /* ---------- Suche: Orte, Gipfel, Hütten, Routen ---------- */
-const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[-–'’.\s]+/g, ' ').trim(); // „franz senn“ findet „Franz-Senn-Hütte“
 let qTimer = null, qSeq = 0;
 $('q').addEventListener('input', () => {
   const q = $('q').value.trim(); $('qClear').hidden = !q;
@@ -467,8 +467,8 @@ $('qClear').onclick = () => { $('q').value = ''; $('qClear').hidden = true; $('q
 function localResults(q) {
   const n = norm(q), res = [];
   if (!PLACES) return res;
-  for (const [lon, lat, name, ele] of PLACES.huts) if (norm(name).includes(n)) { res.push({ type: 'hut', c: [lon, lat], name, sub: `${t('hut')} · ${fmtN(ele)} m` }); if (res.length >= 4) break; }
-  for (const [lon, lat, name, ele] of PLACES.peaks) if (norm(name).includes(n)) { res.push({ type: 'peak', c: [lon, lat], name, sub: `${t('peak')} · ${fmtN(ele)} m` }); if (res.length >= 8) break; }
+  for (const [lon, lat, name, ele] of PLACES.huts) if (norm(name).includes(n)) { res.push({ type: 'hut', c: [lon, lat], name, sub: `${t('hut')}${ele ? ` · ${fmtN(ele)} m` : ''}` }); if (res.length >= 4) break; }
+  for (const [lon, lat, name, ele] of PLACES.peaks) if (norm(name).includes(n)) { res.push({ type: 'peak', c: [lon, lat], name, sub: `${t('peak')}${ele ? ` · ${fmtN(ele)} m` : ''}` }); if (res.length >= 8) break; }
   const kinds = AREAS[area].kinds;
   for (const [name, k, lon, lat, id, key] of PLACES.routes) if (kinds.includes(k) && norm(name).includes(n)) { res.push({ type: 'route', c: [lon, lat], name, id, key, sub: t('area_' + KIND[k]) }); if (res.length >= 12) break; }
   return res;

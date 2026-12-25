@@ -18,7 +18,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #topbar{position:fixed;left:0;right:0;top:0;padding:calc(var(--safeT) + 10px) 10px 6px;z-index:20;pointer-events:none;background:linear-gradient(#0b1220cc,#0b122000)}
 #topbar>*{pointer-events:auto}
 .searchrow{display:flex;gap:8px;align-items:center}
-.search{flex:1;display:flex;align-items:center;gap:8px;background:#fff;color:#111;border-radius:14px;padding:0 10px;height:46px;box-shadow:0 4px 16px #0004}
+.search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:#fff;color:#111;border-radius:14px;padding:0 10px;height:46px;box-shadow:0 4px 16px #0004}
 .search svg{color:#666;flex:none}
 .search input{flex:1;border:0;outline:0;font:16px system-ui,sans-serif;background:none;color:#111;min-width:0;height:100%}
 .icon{border:0;background:none;font-size:22px;color:#666;padding:4px 6px}
