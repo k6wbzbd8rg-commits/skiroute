@@ -67,7 +67,7 @@ async function planPdf(r) {
   pages.forEach((c, i) => {
     const g = c.getContext('2d'); g.font = '400 20px system-ui, sans-serif'; g.fillStyle = '#6b7280';
     g.fillText(t('planPdfSos'), PDF_M, PDF_H - 62); g.fillText(`© OpenStreetMap contributors${r.live ? ' · ' + t('planSrc').split(/[.,]/)[0] + ' · LiftRadar (liftradar.eu), CC BY 4.0' : ''}`, PDF_M, PDF_H - 34);
-    g.textAlign = 'right'; g.fillText(`SkiRoute · ${i + 1}/${pages.length}`, PDF_W - PDF_M, PDF_H - 62);
+    g.textAlign = 'right'; g.fillText(`${APP.name} · ${i + 1}/${pages.length}`, PDF_W - PDF_M, PDF_H - 62);
   });
   const jpgs = []; for (const c of pages) jpgs.push(new Uint8Array(await (await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.86))).arrayBuffer()));
   await saveFile(new File([pdfFile(jpgs)], fileName(title(r), '.pdf'), { type: 'application/pdf' }));

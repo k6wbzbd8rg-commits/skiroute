@@ -1,9 +1,23 @@
 # SkiRoute
 
-Touren-App für die Alpen: Skitouren, Ski, Wandern, Schneeschuh und Trailrunning.
-Läuft als Web-App im Handy-Browser, mit echtem Standort, Karte, Satellit und 3D-Gelände.
+Zwei Apps für die Alpen aus einer Codebasis:
+
+- **SkiRoute** (`/`): Ski & Snowboard, Wandern
+- **GipfelRoute** (`/touren/`, Arbeitsname): Skitour, Trailrunning, Schneeschuh, später Klettern & Hochtour
+
+Beide laufen als Web-App im Handy-Browser, mit echtem Standort, Karte, Satellit und 3D-Gelände.
 
 Daten: © OpenStreetMap-Mitwirkende (ODbL). Karte: OpenFreeMap. Gelände: Mapzen/AWS Terrain Tiles. Satellit: Esri.
+
+## Zwei Apps
+
+Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Manifest, Icons und Vorschaubild; `<base href="../">` holt den Rest aus dem Hauptordner.
+
+- **Sportart verschieben:** Feld `app` in `AREAS` (`app.js`) ändern.
+- **Name, Adresse, Voreinstellungen:** `apps.js`, dazu Titel und Beschreibung in der jeweiligen `index.html` und `manifest.webmanifest`. Farben stehen in `style.css` unter `:root[data-app=tour]`. In `i18n.js` stehen `{app}` und `{other}` für die Namen.
+- **Neues Skript:** in beide `index.html` und in `CORE` in `sw.js` eintragen. `tests/apps.cjs` prüft das.
+- **Links:** Gehört die Sportart eines geteilten Links zur anderen App, leitet `openLink` dorthin weiter. Links von vor der Teilung funktionieren so weiter.
+- **Speicher:** Touren, Profil, Freunde und Meldungen sind gemeinsam. Laufende Aufnahme, letzte Route und Kartenebenen hat jede App für sich (`appKey`). Vom iPhone-Home-Bildschirm gestartete Web-Apps haben jeweils einen eigenen Speicher.
 
 ## Route für mich
 
@@ -56,6 +70,8 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auch der Bericht für morgen. Warnungen kommen nur, solange die App läuft; bei geschlossener App bräuchte es einen Server. Meldungen liegen auf dem Gerät und lassen sich als Link (`#m=`) teilen.
 
 ## Test
+
+`node tests/apps.cjs` prüft die Aufteilung in zwei Apps, Weiterleitung von Links und Übernahme bisheriger Daten.
 
 `node tests/track.cjs` prüft Pausen und Tempo mit nachgestellten Skitagen.
 

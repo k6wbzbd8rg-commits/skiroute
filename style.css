@@ -1,10 +1,12 @@
 :root{
   --bg:#0b1220;--panel:#111a2e;--panel2:#1a2540;--line:#26324f;--ink:#f1f5fb;--mut:#93a3bd;
-  --acc:#ff5a1f;--acc2:#ff7a45;--ok:#16a34a;--blue:#2563eb;--red:#dc2626;--warn:#f59e0b;
+  --acc:#ff5a1f;--acc2:#ff7a45;--accB:#e0317a;--accSoft:#ff5a1f2b;--accGlow:#ff5a1f66;--ok:#16a34a;--blue:#2563eb;--red:#dc2626;--warn:#f59e0b;
   --g1:#16a34a;--g2:#2563eb;--g3:#dc2626;--g4:#111827;
   --barH:64px;--safeB:env(safe-area-inset-bottom,0px);--safeT:env(safe-area-inset-top,0px);
   color-scheme:dark;
 }
+/* GipfelRoute (touren/): gleiche Oberfläche, eigene Farben */
+:root[data-app=tour]{--bg:#08171a;--panel:#0d2327;--panel2:#15333a;--line:#21484f;--mut:#93b1b5;--acc:#0d8a80;--acc2:#14a89c;--accB:#1d4ed8;--accSoft:#0d8a8040;--accGlow:#0d8a8080}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
 button{font:inherit;color:inherit;cursor:pointer}
@@ -15,7 +17,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .maplibregl-ctrl-bottom-right{bottom:auto;top:calc(var(--safeT) + 112px)}
 
 /* Oben */
-#topbar{position:fixed;left:0;right:0;top:0;padding:calc(var(--safeT) + 10px) 10px 6px;z-index:20;pointer-events:none;background:linear-gradient(#0b1220cc,#0b122000)}
+#topbar{position:fixed;left:0;right:0;top:0;padding:calc(var(--safeT) + 10px) 10px 6px;z-index:20;pointer-events:none;background:linear-gradient(color-mix(in srgb,var(--bg) 80%,transparent),transparent)}
 #topbar>*{pointer-events:auto}
 .searchrow{display:flex;gap:8px;align-items:center}
 .search{flex:1;display:flex;align-items:center;gap:8px;background:#fff;color:#111;border-radius:14px;padding:0 10px;height:46px;box-shadow:0 4px 16px #0004}
@@ -34,6 +36,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .areas::-webkit-scrollbar{display:none}
 .areas button{flex:none;display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:8px 14px;background:#ffffffee;color:#111;font-weight:650;font-size:15px;min-height:40px;box-shadow:0 2px 8px #0003}
 .areas button[aria-selected=true]{background:var(--c,var(--acc));color:#fff}
+.areas .other{background:var(--bg);color:#fff}
 .areas .em{font-size:16px}
 
 /* Karten-Knöpfe */
@@ -55,7 +58,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 /* Blatt */
 .sheet{position:fixed;left:0;right:0;bottom:calc(var(--barH) + var(--safeB));z-index:18;background:var(--panel);border-radius:22px 22px 0 0;box-shadow:0 -8px 30px #0006;display:flex;flex-direction:column;max-height:46%;transition:max-height .25s ease}
 .sheet[data-s="0"]{max-height:96px}
-.sheet[data-s="2"]{max-height:calc(100% - var(--safeT) - 120px)}
+.sheet[data-s="2"]{max-height:calc(100% - var(--safeT) - 112px - var(--barH) - var(--safeB))}
 .grab{flex:none;border:0;background:none;height:26px;display:grid;place-items:center;touch-action:none}
 .grab::before{content:"";width:44px;height:5px;border-radius:3px;background:#3a4a6c}
 #sheetBody{overflow:auto;padding:0 14px 16px;overscroll-behavior:contain}
@@ -111,7 +114,7 @@ canvas.prof{width:100%;height:130px;display:block;border-radius:12px;background:
 .hint{font-size:13px;color:var(--mut)}
 .lvl{display:flex;gap:6px}
 .lvl button{flex:1;border:2px solid var(--line);background:none;border-radius:12px;padding:10px 4px;font-weight:700;font-size:13px;min-height:52px;color:var(--ink)}
-.lvl button[aria-pressed=true]{border-color:var(--acc);background:#ff5a1f22}
+.lvl button[aria-pressed=true]{border-color:var(--acc);background:var(--accSoft)}
 .bar{height:8px;border-radius:4px;background:#ffffff1a;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
 
 /* Seiten */
@@ -127,9 +130,9 @@ a{color:#7cb4ff}
 #tabs button{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;font-weight:650;color:var(--mut);padding:4px 2px}
 #tabs button[aria-selected=true]{color:#fff}
 #tabs button[aria-selected=true] svg{color:var(--acc)}
-#tabs .rec svg{width:60px;height:60px;margin-top:-30px;padding:17px;border-radius:50%;background:var(--acc);color:#fff!important;border:5px solid var(--bg);box-shadow:0 4px 18px #ff5a1f66}
+#tabs .rec svg{width:60px;height:60px;margin-top:-30px;padding:17px;border-radius:50%;background:var(--acc);color:#fff!important;border:5px solid var(--bg);box-shadow:0 4px 18px var(--accGlow)}
 body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
-@keyframes pulse{50%{box-shadow:0 0 0 12px #ff5a1f33}}
+@keyframes pulse{50%{box-shadow:0 0 0 12px var(--accSoft)}}
 
 .dlg{position:fixed;inset:0;z-index:50;background:#000a;display:flex;align-items:flex-end;justify-content:center;padding:12px}
 @media(min-width:600px){.dlg{align-items:center}}
@@ -142,13 +145,13 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 
 /* Route für mich */
 .p1{background:#2563eb}.p2{background:#dc2626}.p3{background:#111827;border-color:#ffffff55}.p4{background:#f59e0b}
-.planbtn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-radius:16px;padding:14px;background:linear-gradient(120deg,#ff5a1f,#e0317a);color:#fff}
+.planbtn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-radius:16px;padding:14px;background:linear-gradient(120deg,var(--acc),var(--accB));color:#fff}
 .planbtn .em{font-size:26px}
 .planbtn b{display:block;font-size:17px;font-weight:800}
 .planbtn span span{font-size:13px;opacity:.95}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button{border:2px solid var(--line);background:none;border-radius:999px;padding:8px 14px;min-height:44px;font-weight:650;font-size:14px}
-.chips button[aria-pressed=true]{border-color:var(--acc);background:#ff5a1f33}
+.chips button[aria-pressed=true]{border-color:var(--acc);background:var(--accSoft)}
 .q{display:flex;flex-direction:column;gap:8px}
 .q>b{font-size:16px}
 .stepper{display:flex;align-items:center;gap:14px}
