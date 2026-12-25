@@ -330,6 +330,7 @@ function renderPlan() {
     <div class="stats">${ski ? stat(fmtDur(r.planH * 3600000), 'duration') + stat(fmtDist(S.runM), 'planPistes') + stat(S.lifts, 'lifts') + stat(fmtN(Math.round(S.down)) + ' m', 'planDown', 'dnc') + stat(fmtN(r.top) + ' m', 'highest')
     : stat(fmtDur((match ? r.fullH : r.planH) * 3600000), 'timeForYou') + stat(fmtDist(r.len), 'length') + stat(fmtN(r.gain) + ' m', 'ascent', 'upc') + stat(fmtN(r.top) + ' m', 'highest') + stat(r.steep + '°', 'steepest') + stat(t(r.loop ? 'loop' : 'oneWay'), 'type')}</div>
     ${mix.length ? `<div><div class="mix">${mix.map((x) => `<i style="flex:${x.m};background:${PISTE_COL[x.g]}"></i>`).join('')}</div><p class="hint">${mix.map((x) => `${t('planPiste' + x.g)} ${fmtDist(x.m)}`).join(' · ')}</p></div>` : ''}
+    ${ski ? '' : lawForRoute(r)}
     ${ski ? openHtml(r) : ''}
     <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
     ${shareBtn(r)}

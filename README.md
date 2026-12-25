@@ -44,8 +44,21 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 `replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve.
 
+## Lawinenlage und Meldungen
+
+`safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-1.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr.
+
+- **Stufe 1 und 2:** Hinweis, nie „sicher“.
+- **Stufe 3:** deutliche Warnung und Nachfrage vor der Aufnahme. Abraten, wenn schon die Spur 30° oder steiler ist.
+- **Stufe 4 und 5:** Abraten.
+- **Kein Bericht von heute oder keine Angabe für die Region:** Warnung „Lawinenlage unbekannt“. Berichte von gestern zählen nicht.
+
+Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auch der Bericht für morgen. Warnungen kommen nur, solange die App läuft; bei geschlossener App bräuchte es einen Server. Meldungen liegen auf dem Gerät und lassen sich als Link (`#m=`) teilen.
+
 ## Test
 
 `node tests/track.cjs` prüft Pausen und Tempo mit nachgestellten Skitagen.
+
+`node tests/lawine.cjs` prüft Lawinenstufen, Ausfälle des Berichts und Meldungen.
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
