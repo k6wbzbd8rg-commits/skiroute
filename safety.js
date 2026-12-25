@@ -160,7 +160,7 @@ function lawNote(lv, tell, l) {
   const msg = t('lawTitle', { n: lv, w: t('lawName' + lv) }) + (l?.reg ? ' · ' + (lang === 'de' ? l.reg.n : l.reg.e || l.reg.n) : ''), text = t(lv >= LAW_STOP ? 'lawStop' : 'law3');
   navigator.vibrate && navigator.vibrate([500, 200, 500, 200, 500]);
   toast('⚠ ' + msg + '. ' + text, 15000);
-  if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.getRegistration().then((g) => g?.showNotification(msg, { body: text, icon: 'icon-192.png', tag: 'lawine' })).catch(() => {});
+  if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.getRegistration().then((g) => g?.showNotification(msg, { body: text, icon: APP.icon, tag: 'lawine-' + APP.id, data: appUrl(APP) })).catch(() => {});
 }
 const lawPlace = () => rec?.pts.at(-1)?.c || store.get('sr.lawWatch', null)?.c || null;
 async function lawCheck() {
@@ -211,7 +211,7 @@ function openHazard(h, lead) {
   $('hzDel').onclick = () => { saveHazards(hazards().filter((x) => x.at !== h.at)); closeDialog(); lawRefreshSafe(); };
 }
 async function shareHazard(h) { // die ganze Meldung steckt im Link, ein Server ist nicht nötig
-  const base = location.protocol === 'https:' ? location.origin + location.pathname : 'https://k6wbzbd8rg-commits.github.io/skiroute/';
+  const base = shareBase();
   const url = `${base}#m=${h.k},${h.c[0]},${h.c[1]},${h.at}${h.n ? ',' + encodeURIComponent(h.n) : ''}`;
   const text = `⚠ ${t('hz_' + h.k)} · ${hzAge(h.at)}${h.n ? ' · ' + h.n : ''}\n${h.c[1].toFixed(5)}, ${h.c[0].toFixed(5)}`;
   if (navigator.share) { try { await navigator.share({ text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
