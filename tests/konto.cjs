@@ -125,7 +125,7 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   offline = false; await b.evaluate(() => syncNow()); await a.evaluate(() => syncNow());
   check('Beide neuen Touren auf beiden Handys', (await ids(a)).startsWith('d1,k1,'));
   offline = true;
-  await b.evaluate(async () => { const l = store.get('sr.tours', []).filter((x) => x.id !== 'd1'), k = l.find((x) => x.id === 'k1'); k.pts = k.pts.slice(0, 5); saveTours(l); tourChanged('k1'); tourDeleted('d1'); await syncNow(); });
+  await b.evaluate(async () => { trimDialog(localTour('k1'), 0, 4); $('dTrim').click(); openTour(localTour('d1')); $('dDel').click(); $('dDel').click(); await syncNow(); });
   check('Ohne Netz gemerkt', await b.evaluate(() => Object.keys(queued()).length === 2));
   offline = false; await b.evaluate(() => syncNow());
   const k1 = (page) => page.evaluate(() => store.get('sr.tours', []).find((x) => x.id === 'k1').pts.length);
