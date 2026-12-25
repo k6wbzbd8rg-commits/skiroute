@@ -138,6 +138,16 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   await a.evaluate(() => { dropTours(new Set(['k1'])); tourDeleted('k1'); return syncNow(); }); await psql("delete from tours where id in ('k1','d1')"); // aufräumen für die nächsten Prüfungen
   await a.evaluate(() => syncNow()); await b.evaluate(() => { dropTours(new Set(['k1'])); return syncNow(); });
 
+  /* Zwei Fenster auf demselben Handy gleichen gleichzeitig ab */
+  const b2 = await b.context().newPage(); b2.on('pageerror', (e) => errors.push(e.message)); await b2.goto(base); await b2.waitForFunction(() => mapReady, null, { timeout: 60000 });
+  await b.evaluate((x) => saveTours([x, ...store.get('sr.tours', [])]), mk('w1', 20, 7));
+  await b2.evaluate(() => { profile.name = 'Fenster 2'; saveProfile(); });
+  const both = await Promise.all([b, b2].map((p) => p.evaluate(() => syncNow())));
+  await b.evaluate(() => { profile.levels.wandern = 4; saveProfile(); return syncNow(); });
+  check('Zwei Fenster: beide abgeglichen, keine Änderung verloren', both.every(Boolean) && (await count("select count(*) from tours where id='w1'")) === 1 && (await b2.evaluate(() => { const p = store.get('sr.profile', {}); return p.name === 'Fenster 2' && p.levels.wandern === 4 && profile.levels.wandern === 4; })));
+  await b2.evaluate(() => { dropTours(new Set(['w1'])); tourDeleted('w1'); return syncNow(); }); check('Löschen im zweiten Fenster gilt', !(await ids(b)).includes('w1'));
+  await b2.close(); await psql("delete from tours where id='w1'"); await a.evaluate(() => syncNow());
+
   /* Abgelaufener Zugang wird erneuert, auch bei zwei Anfragen gleichzeitig nur einmal */
   access.clear(); const before = refreshes;
   check('Zugang erneuert sich', await a.evaluate(() => Promise.all([my('/rest/v1/settings?select=rev'), my('/rest/v1/tours?select=id')]).then(() => syncNow())) && refreshes === before + 1, refreshes - before);

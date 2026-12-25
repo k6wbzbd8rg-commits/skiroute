@@ -58,7 +58,7 @@ function keepSession(d) {
   return s;
 }
 /* Der Schlüssel zum Erneuern gilt nur einmal, deshalb darf immer nur ein Fenster erneuern */
-const locked = (fn) => (navigator.locks ? navigator.locks.request('sr-session', fn) : fn());
+const locked = (fn, name = 'sr-session') => (navigator.locks ? navigator.locks.request(name, fn) : fn());
 const freshToken = (old) => locked(async () => {
   const s = session(); if (!s || s.dead) throw new CloudError(401, 'signed_out');
   if (s.at !== old && s.exp - Date.now() > 60000) return s.at;
@@ -95,7 +95,7 @@ function applySettings(d, first) {
 }
 function mergeSettings(own, other) { // own gewinnt beim Profil, Listen werden vereinigt
   const d = { ...other, ...own };
-  for (const k of SHARED) if (own[k] || other[k]) { const seen = new Map(); for (const x of [...(other[k] || []), ...(own[k] || [])]) seen.set(x.id || x.at, x); d[k] = [...seen.values()]; }
+  for (const k of SHARED) if (own[k] || other[k]) { const seen = new Map(); for (const x of [...(other[k] || []), ...(own[k] || [])]) if (!(seen.get(x.id || x.at)?.at > x.at)) seen.set(x.id || x.at, x); d[k] = [...seen.values()]; }
   return d;
 }
 async function syncSettings(S) {
@@ -161,7 +161,7 @@ async function syncTours(S) {
   return { n: [...remote.values()].filter((r) => !r.deleted).length, failed };
 }
 let syncing = null, syncLater = null, sync = { state: '', n: 0, failed: 0 };
-function syncNow() { return syncing ||= runSync().finally(() => { syncing = null; }); }
+function syncNow() { return syncing ||= locked(runSync, 'sr-sync').finally(() => { syncing = null; }); }
 async function runSync() {
   const s = session(); if (!s || s.dead) { sync = { state: s ? 'dead' : '' }; drawAccount(); return false; }
   const old = store.get('sr.sync', null), S = old?.uid === s.uid ? old : { uid: s.uid, revs: {} };
@@ -230,7 +230,8 @@ function leaveOther(uid) {
   dropTours(new Set(Object.keys(S.revs)));
   dropSettings(); profile = Object.assign({}, DEFAULT_PROFILE, store.get('sr.profile', {})); profile.levels = { ...DEFAULT_PROFILE.levels };
 }
-function dropSettings() { const { geo } = profile; store.set('sr.profile', { onboarded: true, area: profile.area, geo }); for (const k of [...SHARED, 'sr.sync', 'sr.edits']) store.del(k); }
+function dropSettings() { const { geo } = profile; // apps: welche App auf diesem Gerät schon eingerichtet ist
+  store.set('sr.profile', { onboarded: true, area: profile.area, geo, apps: profile.apps }); for (const k of [...SHARED, 'sr.sync', 'sr.edits']) store.del(k); }
 
 /* ---------- Abmelden und Konto löschen ---------- */
 function ask(title, text, ok, red, run) {
@@ -277,6 +278,10 @@ const bindSavedHint = () => { if ($('acHint')) $('acHint').onclick = () => { nav
 function startAccount() {
   if (!CLOUD_ON) return;
   syncSoon(1500);
+  addEventListener('storage', (e) => { // ein zweites Fenster hat sich angemeldet, abgemeldet oder das Profil geändert
+    if (e.key === 'sr.session' && !rec && JSON.parse(e.oldValue)?.uid !== JSON.parse(e.newValue)?.uid) location.reload();
+    if (e.key === 'sr.profile' && e.newValue && session()) { profile = Object.assign({}, DEFAULT_PROFILE, JSON.parse(e.newValue)); profile.levels = Object.assign({}, DEFAULT_PROFILE.levels, profile.levels); renderAvatar(); }
+  });
   addEventListener('online', () => syncSoon(500));
   document.addEventListener('visibilitychange', () => { if (session()) document.hidden ? syncNow() : syncSoon(1000); });
 }
