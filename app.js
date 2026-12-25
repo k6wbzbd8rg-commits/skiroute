@@ -47,25 +47,31 @@ function nearestOnLine(p, line) { // Abstand in m, Index, Weg bis dahin
 const cum = (line) => { const d = [0]; for (let i = 1; i < line.length; i++) d.push(d[i - 1] + hav(line[i - 1], line[i])); return d; };
 
 /* ---------- Bereiche ---------- */
-const AREAS = {
-  skitour: { kinds: ['s'], color: '#7c3aed', em: '⛷️' },
-  ski: { kinds: ['p'], color: '#2563eb', em: '🎿', lifts: true },
-  wandern: { kinds: ['w'], color: '#dc2626', em: '🥾' },
-  schneeschuh: { kinds: ['n'], color: '#0891b2', em: '❄️' },
-  trail: { kinds: ['w'], color: '#ea580c', em: '🏃' },
-  klettern: { kinds: [], color: '#78716c', em: '🧗', soon: true },
+const AREAS = { // jede Sportart gehört zu genau einem Register; die Reihenfolge hier ist die Reihenfolge in der App
+  ski: { season: 'winter', kinds: ['p'], color: '#2563eb', em: '🎿', lifts: true },
+  skitour: { season: 'winter', kinds: ['s'], color: '#7c3aed', em: '⛷️' },
+  schneeschuh: { season: 'winter', kinds: ['n'], color: '#0891b2', em: '❄️' },
+  wandern: { season: 'summer', kinds: ['w'], color: '#dc2626', em: '🥾' },
+  trail: { season: 'summer', kinds: ['w'], color: '#ea580c', em: '🏃' },
+  klettern: { season: 'summer', kinds: [], color: '#78716c', em: '🧗', soon: true },
 };
+const SEASONS = ['winter', 'summer'];
+const areasOf = (s, all = true) => Object.entries(AREAS).filter(([, a]) => a.season === s && (all || !a.soon));
 const KIND = { w: 'wandern', s: 'skitour', n: 'schneeschuh', p: 'ski' };
 const OSM_GRADE = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 3, demanding_alpine_hiking: 4, difficult_alpine_hiking: 4, novice: 1, easy: 1, intermediate: 2, advanced: 3, expert: 4, freeride: 4, extreme: 4 };
 const GRADE_COL = ['', '#16a34a', '#2563eb', '#dc2626', '#111827'];
 const PISTE_COL = ['', '#2563eb', '#dc2626', '#111827', '#f59e0b']; // blau, rot, schwarz, Freeride/Experten
 
 /* ---------- Profil, Können und Tempo ---------- */
-const DEFAULT_PROFILE = { name: '', area: 'skitour', levels: { skitour: 1, ski: 2, wandern: 2, schneeschuh: 1, trail: 2, klettern: 1 }, pace: {}, progress: {}, onboarded: false, founder: null };
+const seasonNow = () => { const m = new Date().getMonth(); return m >= 10 || m <= 3 ? 'winter' : 'summer'; }; // November bis April
+const DEFAULT_PROFILE = { name: '', area: seasonNow() === 'winter' ? 'skitour' : 'wandern', last: {}, levels: { skitour: 1, ski: 2, wandern: 2, schneeschuh: 1, trail: 2, klettern: 1 }, pace: {}, progress: {}, onboarded: false, founder: null };
 let profile = Object.assign({}, DEFAULT_PROFILE, store.get('sr.profile', {}));
 profile.levels = Object.assign({}, DEFAULT_PROFILE.levels, profile.levels);
 const saveProfile = () => store.set('sr.profile', profile);
-let area = profile.area || 'skitour';
+let area = AREAS[profile.area] ? profile.area : DEFAULT_PROFILE.area;
+function setArea(k) { area = k; profile.area = k; profile.last = { ...profile.last, [AREAS[k].season]: k }; saveProfile(); renderAreas(); }
+/* Register wechseln: zurück zur Sportart, die dort zuletzt gewählt war */
+function setSeason(s, all = true) { if (AREAS[area].season === s) return; const list = areasOf(s, all).map(([k]) => k), k = profile.last?.[s]; setArea(list.includes(k) ? k : list[0]); }
 const levelOf = (a = area) => profile.levels[a] || 1;
 
 /* ---------- Daten der Alpen ---------- */
@@ -326,14 +332,20 @@ function showTab(k) {
 }
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.t); });
 
+const seasonTabs = () => SEASONS.map((s) => `<button role="tab" data-s="${s}" aria-selected="${s === AREAS[area].season}">${t('season_' + s)}</button>`).join('');
 function renderAreas() {
-  $('areas').innerHTML = Object.entries(AREAS).map(([k, a]) => `<button role="tab" data-a="${k}" aria-selected="${k === area}" style="--c:${a.color}"><span class="em">${a.em}</span>${t('area_' + k)}</button>`).join('');
+  $('seasons').innerHTML = seasonTabs();
+  $('areas').innerHTML = areasOf(AREAS[area].season).map(([k, a]) => `<button role="tab" data-a="${k}" aria-selected="${k === area}" style="--c:${a.color}"><span class="em">${a.em}</span>${t('area_' + k)}</button>`).join('');
 }
 $('areas').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  area = b.dataset.a; profile.area = area; saveProfile(); selected = null; setSel(null);
-  renderAreas(); renderSheet(); refreshRoutes();
+  setArea(b.dataset.a); areaChanged();
 });
+$('seasons').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || b.dataset.s === AREAS[area].season) return;
+  setSeason(b.dataset.s); $('areas').scrollLeft = 0; areaChanged();
+});
+function areaChanged() { selected = null; setSel(null); renderSheet(); refreshRoutes(); }
 
 /* Blatt */
 const sheet = $('sheet');
@@ -344,7 +356,7 @@ function setSheet(s) { sheet.dataset.s = String(s); }
   g.addEventListener('pointerup', (e) => { if (y0 === null) return; const d = e.clientY - y0; y0 = null; if (Math.abs(d) > 24) { moved = true; setSheet(Math.max(0, Math.min(2, +sheet.dataset.s + (d < 0 ? 1 : -1)))); } });
   g.addEventListener('click', () => { if (moved) { moved = false; return; } setSheet((+sheet.dataset.s + 1) % 3); });
 })();
-function sheetPad() { return innerWidth >= 900 ? { top: 130, bottom: 40, left: 440, right: 70 } : { top: 140, bottom: sheet.getBoundingClientRect().height + 20, left: 30, right: 70 }; }
+function sheetPad() { return innerWidth >= 900 ? { top: 130, bottom: 40, left: 440, right: 70 } : { top: 182, bottom: sheet.getBoundingClientRect().height + 20, left: 30, right: 70 }; }
 
 function gradeBadge(r) { return `<span class="grade ${r.kind === 'p' ? 'p' : 'g'}${r.grade}" title="${esc(t('grade' + r.grade))}">${r.grade}</span>`; }
 function fitTag(r) { const f = fitOf(r); return `<span class="tag ${f}">${t('fit_' + f)}</span>`; }
@@ -551,14 +563,16 @@ function renderRec() {
   if (!rec) {
     body.innerHTML = `<div class="stack">
       <h2>${t('recTitle')}</h2>
-      <div class="seg" id="recArea">${Object.entries(AREAS).filter(([, a]) => !a.soon).map(([k, a]) => `<button data-a="${k}" aria-pressed="${k === area}">${a.em}</button>`).join('')}</div>
+      <div class="seasons" id="recSeason" role="tablist">${seasonTabs()}</div>
+      <div class="seg" id="recArea">${areasOf(AREAS[area].season, false).map(([k, a]) => `<button data-a="${k}" aria-pressed="${k === area}">${a.em}</button>`).join('')}</div>
       <p class="mut">${t('area_' + area)}${r ? ' · ' + esc(title(r)) : ' · ' + t('freeRec')}</p>
       ${r ? `<div class="row small mut">${gradeBadge(r)} ${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${t('plan')} ${fmtDur(expectedH(r) * 3600000)}</div>` : `<p class="hint">${t('pickRouteHint')}</p>`}
       <button class="btn wide" id="rStart">● ${t('startRec')}</button>
       ${r ? `<button class="btn alt wide" id="rSim">${t('simulate')}</button>` : ''}
       ${r ? `<button class="btn alt wide" id="rNoRoute">${t('withoutRoute')}</button>` : ''}
       <p class="hint">${t('recNote')}</p></div>`;
-    $('recArea').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; area = b.dataset.a; profile.area = area; saveProfile(); renderAreas(); renderRec(); refreshRoutes(); };
+    $('recArea').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setArea(b.dataset.a); renderRec(); refreshRoutes(); };
+    $('recSeason').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setSeason(b.dataset.s, false); renderRec(); refreshRoutes(); };
     $('rStart').onclick = () => startRec(false);
     if (r) { $('rSim').onclick = () => startRec(true); $('rNoRoute').onclick = () => { navRoute = null; selected = null; setSel(null); renderRec(); }; setSel(r); fitRoute(r); }
     return;
@@ -912,11 +926,13 @@ function openTour(tour) {
   if ($('dMap')) $('dMap').onclick = () => openReplay(tour);
 }
 function levelCards() {
-  return Object.entries(AREAS).filter(([, a]) => !a.soon).map(([a, A]) => {
+  return bySeason(([a, A]) => {
     const L = levelOf(a), pr = Math.max(0, profile.progress[a] || 0), pace = profile.pace[a];
     return `<div class="stack" style="gap:4px"><div class="row between"><b>${A.em} ${t('area_' + a)}</b><span>${t('level' + L)}</span></div><div class="bar"><i style="width:${L === 4 ? 100 : ((L - 1) / 3 + pr / 6) * 100}%"></i></div>${pace ? `<span class="small mut">${t('paceIs', { p: Math.round(pace * 100) })}</span>` : ''}</div>`;
-  }).join('');
+  });
 }
+/* Liste aller Sportarten, mit Überschrift je Register */
+function bySeason(row) { return SEASONS.map((s) => `<h4 class="seasonh">${t('season_' + s)}</h4>${areasOf(s, false).map(row).join('')}`).join(''); }
 
 /* ---------- Profil ---------- */
 const FOUNDER_MAX = 1000;
@@ -925,7 +941,7 @@ function renderProfile() {
     <h1>${t('tab_profile')}</h1>
     <label class="f">${t('yourName')}<input type="text" id="pName" maxlength="40" value="${esc(profile.name)}"></label>
     <div class="card stack"><h3>${t('levelsTitle')}</h3><p class="hint">${t('levelsHint')}</p>
-      ${Object.entries(AREAS).filter(([, a]) => !a.soon).map(([a, A]) => `<div class="stack" style="gap:6px"><b>${A.em} ${t('area_' + a)}</b><div class="lvl" data-a="${a}">${[1, 2, 3, 4].map((l) => `<button data-l="${l}" aria-pressed="${levelOf(a) === l}">${t('level' + l)}</button>`).join('')}</div></div>`).join('')}
+      ${bySeason(([a, A]) => `<div class="stack" style="gap:6px"><b>${A.em} ${t('area_' + a)}</b><div class="lvl" data-a="${a}">${[1, 2, 3, 4].map((l) => `<button data-l="${l}" aria-pressed="${levelOf(a) === l}">${t('level' + l)}</button>`).join('')}</div></div>`)}
     </div>
     <div class="card stack"><h3>${t('founderTitle')}</h3><p>${profile.founder ? t('founderYou', { n: profile.founder }) : t('founderText', { n: FOUNDER_MAX })}</p>${profile.founder ? '' : `<button class="btn" id="pFounder">${t('founderJoin')}</button>`}<p class="hint">${t('founderNote')}</p></div>
     <label class="f">${t('language')}<select id="pLang">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select></label>
@@ -948,10 +964,12 @@ $('avatar').onclick = () => showTab('profile');
 function onboarding(step = 0) {
   if (step === 0) {
     openDialog(`<h2>${t('welcome')}</h2><p class="mut">${t('welcomeText')}</p>
-      <div class="stack">${Object.entries(AREAS).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
+      <div class="seasons" id="oSeason" role="tablist">${seasonTabs()}</div>
+      <div class="stack">${areasOf(AREAS[area].season).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
       <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>`);
+    $('oSeason').onclick = (e) => { const b = e.target.closest('button'); if (b) { setSeason(b.dataset.s); onboarding(0); } };
     $('oLang').onchange = (e) => { setLang(e.target.value); onboarding(0); };
-    $('dlgBody').querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { area = b.dataset.a; profile.area = area; saveProfile(); renderAreas(); onboarding(AREAS[area].soon ? 2 : 1); }));
+    $('dlgBody').querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { setArea(b.dataset.a); onboarding(AREAS[area].soon ? 2 : 1); }));
   } else if (step === 1) {
     openDialog(`<h2>${t('howGood', { a: t('area_' + area) })}</h2><p class="mut">${t('howGoodText')}</p>
       <div class="stack">${[1, 2, 3, 4].map((l) => `<button class="btn alt wide" data-l="${l}" style="flex-direction:column;align-items:flex-start;gap:2px"><b>${t('level' + l)}</b><span class="small mut" style="font-weight:400;text-align:left">${t('levelDesc' + l)}</span></button>`).join('')}</div>`);

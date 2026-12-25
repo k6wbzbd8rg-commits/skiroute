@@ -2,7 +2,7 @@
   --bg:#0b1220;--panel:#111a2e;--panel2:#1a2540;--line:#26324f;--ink:#f1f5fb;--mut:#93a3bd;
   --acc:#ff5a1f;--acc2:#ff7a45;--ok:#16a34a;--blue:#2563eb;--red:#dc2626;--warn:#f59e0b;
   --g1:#16a34a;--g2:#2563eb;--g3:#dc2626;--g4:#111827;
-  --barH:64px;--safeB:env(safe-area-inset-bottom,0px);--safeT:env(safe-area-inset-top,0px);
+  --barH:64px;--topH:164px;--safeB:env(safe-area-inset-bottom,0px);--safeT:env(safe-area-inset-top,0px);
   color-scheme:dark;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -12,7 +12,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 [hidden]{display:none!important}
 #map{position:fixed;inset:0;bottom:calc(var(--barH) + var(--safeB))}
 .maplibregl-ctrl-attrib{font-size:10px}
-.maplibregl-ctrl-bottom-right{bottom:auto;top:calc(var(--safeT) + 112px)}
+.maplibregl-ctrl-bottom-right{bottom:auto;top:calc(var(--safeT) + var(--topH) - 8px)}
 
 /* Oben */
 #topbar{position:fixed;left:0;right:0;top:0;padding:calc(var(--safeT) + 10px) 10px 6px;z-index:20;pointer-events:none;background:linear-gradient(#0b1220cc,#0b122000)}
@@ -30,38 +30,45 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .qres small{color:#64748b}
 .qres .ic{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#f1f5f9;flex:none;font-size:15px}
 .qres .note{padding:8px 10px;color:#64748b;margin:0}
-.areas{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
+.seasons{display:flex;gap:3px;margin-top:8px;padding:3px;background:#ffffffee;border-radius:13px;box-shadow:0 2px 8px #0003}
+.seasons button{flex:1;border:0;border-radius:10px;background:none;color:#475569;font-weight:700;font-size:15px;min-height:38px}
+.seasons button[aria-selected=true]{background:var(--bg);color:#fff}
+.sheet .seasons,.dlg .seasons{margin-top:0;background:var(--panel2);box-shadow:none}
+.sheet .seasons button,.dlg .seasons button{color:var(--mut)}
+.sheet .seasons button[aria-selected=true],.dlg .seasons button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.seasonh{margin:6px 0 -4px;font-size:13px;font-weight:700;color:var(--mut)}
+.areas{display:flex;gap:5px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
 .areas::-webkit-scrollbar{display:none}
-.areas button{flex:none;display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:8px 14px;background:#ffffffee;color:#111;font-weight:650;font-size:15px;min-height:40px;box-shadow:0 2px 8px #0003}
+.areas button{flex:none;display:flex;align-items:center;gap:4px;border:0;border-radius:999px;padding:8px 10px;background:#ffffffee;color:#111;font-weight:650;font-size:14px;min-height:40px;box-shadow:0 2px 8px #0003}
 .areas button[aria-selected=true]{background:var(--c,var(--acc));color:#fff}
 .areas .em{font-size:16px}
 
 /* Karten-Knöpfe */
-#mapctl{position:fixed;right:10px;top:calc(var(--safeT) + 120px);z-index:15;display:flex;flex-direction:column;gap:8px}
+#mapctl{position:fixed;right:10px;top:calc(var(--safeT) + var(--topH));z-index:15;display:flex;flex-direction:column;gap:8px}
 .fab{width:46px;height:46px;border-radius:14px;border:0;background:#fff;color:#111;display:grid;place-items:center;box-shadow:0 4px 14px #0004}
 .fab.txt{font-weight:800;font-size:15px}
 .fab[aria-pressed=true]{background:var(--acc);color:#fff}
-.menu{position:fixed;right:64px;top:calc(var(--safeT) + 120px);z-index:16;background:#fff;color:#111;border-radius:14px;padding:6px;box-shadow:0 8px 24px #0005;min-width:220px}
+.menu{position:fixed;right:64px;top:calc(var(--safeT) + var(--topH));z-index:16;background:#fff;color:#111;border-radius:14px;padding:6px;box-shadow:0 8px 24px #0005;min-width:220px}
 .menu button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;border:0;background:none;color:#111;padding:10px 12px;border-radius:10px;text-align:left;min-height:44px}
 .menu button[aria-checked=true]{background:#fff1eb;color:#c2410c;font-weight:700}
 .menu hr{border:0;border-top:1px solid #e2e8f0;margin:4px 0}
 .menu .leg{display:flex;gap:6px;font-size:12px;color:#475569;padding:2px 12px 8px;flex-wrap:wrap}
 .menu .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:2px}
 
-.banner{position:fixed;left:10px;right:66px;top:calc(var(--safeT) + 120px);z-index:16;padding:12px 14px;border-radius:14px;font-weight:700;background:var(--ok);color:#fff;box-shadow:0 6px 18px #0004}
+.banner{position:fixed;left:10px;right:66px;top:calc(var(--safeT) + var(--topH));z-index:16;padding:12px 14px;border-radius:14px;font-weight:700;background:var(--ok);color:#fff;box-shadow:0 6px 18px #0004}
 .banner.off{background:var(--warn);color:#1c1300}
 .banner.bad{background:var(--red)}
 
 /* Blatt */
 .sheet{position:fixed;left:0;right:0;bottom:calc(var(--barH) + var(--safeB));z-index:18;background:var(--panel);border-radius:22px 22px 0 0;box-shadow:0 -8px 30px #0006;display:flex;flex-direction:column;max-height:46%;transition:max-height .25s ease}
 .sheet[data-s="0"]{max-height:96px}
-.sheet[data-s="2"]{max-height:calc(100% - var(--safeT) - 120px)}
+.sheet[data-s="2"]{max-height:calc(100% - var(--safeT) - var(--topH) - var(--barH) - var(--safeB))}
 .grab{flex:none;border:0;background:none;height:26px;display:grid;place-items:center;touch-action:none}
 .grab::before{content:"";width:44px;height:5px;border-radius:3px;background:#3a4a6c}
 #sheetBody{overflow:auto;padding:0 14px 16px;overscroll-behavior:contain}
 .sheet[data-s="0"] #sheetBody{overflow:hidden}
 @media(min-width:900px){
-  .sheet{left:12px;right:auto;width:410px;top:calc(var(--safeT) + 112px);bottom:calc(var(--barH) + var(--safeB) + 12px);border-radius:18px;max-height:none!important}
+  .sheet{left:12px;right:auto;width:410px;top:calc(var(--safeT) + var(--topH) - 8px);bottom:calc(var(--barH) + var(--safeB) + 12px);border-radius:18px;max-height:none!important}
   .grab{display:none}
   #sheetBody{padding-top:14px}
   #topbar{right:auto;width:440px}
