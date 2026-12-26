@@ -152,7 +152,7 @@ function myStats(now = Date.now()) {
   }
   return { ...s, days: days.size };
 }
-const friends = () => store.get('sr.friends', []);
+const friends = () => { const l = store.get('sr.friends', []); return Array.isArray(l) ? l.filter((f) => f && typeof f === 'object' && f.id) : []; };
 const rankVal = (s, k = rankBy) => (k === 'days' ? fmtN(s.days) : fmtN(s[k]) + ' m');
 function friendsCard() {
   const now = seasonOf(Date.now()), all = [{ ...myStats(), me: true, name: profile.name || t('frYou') }, ...friends()];

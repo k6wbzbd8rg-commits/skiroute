@@ -85,7 +85,7 @@ const Track = (() => {
      und Übungslifte wären zu klein zum Mitzählen. lifts: {ll, len, type}; near(c): Lifte in der Nähe eines Punkts.
      Liefert {pts: Punkte mit gleichmäßiger Höhe zwischen den Stationen, rides: [{i, j, dir}]} */
   const CABIN = /gondola|cable_car|mixed|funicular|chair/, FAR = 30, STOP = 80;
-  function rides(pts, near) {
+  function rides(pts, near, slow) {
     const open = new Map(), found = [];
     const along = (c, ll) => { // Abstand zur Linie und Weg ab der Talstation
       const kx = 111320 * Math.cos(c[1] * Math.PI / 180), ky = 110540; let d = Infinity, s = 0, at = 0;
@@ -102,7 +102,7 @@ const Track = (() => {
       if (b - a < 5 || x(r[a]) > edge || len - x(r[b]) > edge) return; // nicht von Station zu Station
       for (let i = a + 10; i <= b; i++) if (x(r[i]) < x(r[i - 10]) - 25) return; // zwischendurch zurück: kein Lift
       const sec = (pts[r[b].i].t - pts[r[a].i].t) / 1000, v = len / Math.max(1, sec);
-      if (v < (/carpet/.test(l.type || '') ? 0.3 : 0.8) || v > 14) return; // zu Fuß daneben
+      if (v < (slow ? 1.6 : /carpet/.test(l.type || '') ? 0.3 : 0.8) || v > 14) return; // zu Fuß daneben
       if (dir < 0) { // Pisten verlaufen oft unter dem Lift: talwärts nur ruhige Fahrt in einer Kabine oder im Sessel
         if (!CABIN.test(l.type || '') || len < 300 || v > 10) return;
         const q = []; for (let i = a + 5; i <= b; i += 5) q.push((x(r[i]) - x(r[i - 5])) / Math.max(1, (pts[r[i].i].t - pts[r[i - 5].i].t) / 1000));
@@ -162,7 +162,7 @@ const Track = (() => {
   /* opt.slow: langsame Sportart, dort trennt die Höhe Pause und steilen Aufstieg
      opt.onLift(c): liegt der Ort mitten auf einer Liftstrecke? */
   function analyse(pts, opt = {}) {
-    const R = opt.near ? rides(pts, opt.near) : { pts, rides: [] }; pts = R.pts; // opt.near: bekannte Lifte
+    const R = opt.near ? rides(pts, opt.near, opt.slow) : { pts, rides: [] }; pts = R.pts; // opt.near: bekannte Lifte
     const st = stays(pts, opt.slow ? 15 : 30, opt.slow), long = st.filter((s) => s.t1 - s.t0 >= PAUSE);
     const ph = parts(pts, R.rides), sp = speeds(pts);
     for (const s of long) { // Lift steht: gehört zur Liftfahrt

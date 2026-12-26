@@ -74,7 +74,7 @@ function loadProfile() {
 }
 loadProfile();
 /* Die andere App hat das gemeinsame Profil geändert: neu laden, sonst überschreibt diese hier die Änderung */
-addEventListener('storage', (e) => { if (e.key === 'sr.profile' && e.newValue) loadProfile(); });
+addEventListener('storage', (e) => { if (e.key === 'sr.profile' && e.newValue) loadProfile(); else if (e.key === null && !rec) location.reload(); }); // null: alles gelöscht
 addEventListener('pageshow', (e) => { if (e.persisted) loadProfile(); });
 const saveProfile = () => store.set('sr.profile', profile);
 let area = [profile.apps?.[APP.id]?.area, profile.area].find(isMine) || areasOf(APP)[0][0];
@@ -227,11 +227,24 @@ maplibregl.addProtocol('pack', async (params) => {
   const [kind, z, x, y] = params.url.replace('pack://', '').split('/').map((v, i) => (i ? Number(v) : v));
   const name = z <= 7 ? 'base' : `${x >> (z - 8)}_${y >> (z - 8)}`;
   const p = await getPack(name), e = p && p.idx[`${kind}/${z}/${x}/${y}`];
+  if (kind === 's') { setSlopeBad(p === undefined); if (p === undefined) throw new Error('slope'); } // nie als „nicht steil“ zeigen
   if (!e) { // leere, durchsichtige Kachel
     const c = new OffscreenCanvas(1, 1); c.getContext('2d'); const b = await c.convertToBlob(); return { data: await b.arrayBuffer() };
   }
   return { data: p.buf.slice(p.base + e[0], p.base + e[0] + e[1]) };
 });
+
+/* Hangneigung nicht geladen: Eine leere Karte sähe aus wie flaches Gelände. Deshalb Hinweis, Zeichen am Ebenenknopf und neuer Versuch. */
+let slopeBad = false, slopeTimer = null;
+function setSlopeBad(on) {
+  if (!on || !layerState.slope) return;
+  clearTimeout(slopeTimer); slopeTimer = setTimeout(reloadSlope, 30000);
+  if (slopeBad) return; slopeBad = true; $('bLayers').classList.add('miss'); toast(t('slopeBad'), 8000);
+}
+function reloadSlope() {
+  if (!slopeBad) return; clearTimeout(slopeTimer); slopeBad = false; $('bLayers').classList.remove('miss');
+  if (mapReady && layerState.slope) map.getSource('slope').setTiles(['pack://s/{z}/{x}/{y}']);
+}
 
 /* Höhe aus dem eigenen Höhenmodell (z10, ca. 100 m) */
 const DEMT = {}, DEMV = {}, DEMN = 1024 * 256;
@@ -268,7 +281,7 @@ async function initMap() {
     const r = await fetch(STYLE_URL, { signal: ctl.signal }); clearTimeout(tm);
     if (r.ok) style = await r.json(); else baseOk = false;
   } catch { baseOk = false; }
-  const start = store.get('sr.view', { c: [11.2, 47.05], z: 9 });
+  const v = store.get('sr.view', null), start = okSpot(v?.c) && Number.isFinite(v.z) ? v : { c: [11.2, 47.05], z: 9 };
   map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: false, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
   map.once('style.load', () => { // nicht auf alle Kacheln der Hintergrundkarte warten
@@ -354,7 +367,7 @@ function setTerrain(on) {
 /* Routen im Kartenausschnitt */
 let lastList = [], focus = null; // focus = {name, c:[lon,lat]}
 let refreshNo = 0, pending = false; // pending: Touren für den Ausschnitt werden noch geladen
-addEventListener('online', async () => { startPlaces(); if (!PLACES) await loadPlaces(); refreshRoutes(); });
+addEventListener('online', async () => { reloadSlope(); startPlaces(); if (!PLACES) await loadPlaces(); refreshRoutes(); });
 async function refreshRoutes() {
   if (!mapReady) return;
   if (!GRID) { await gridReady; if (!GRID) await loadPlaces(); if (!GRID) { if (mode === 'map' && !selected) renderSheet(); return; } }
@@ -578,7 +591,7 @@ function profileChart(cv, info, r) {
 addEventListener('themechange', () => { if ($('prof') && selected) profileChart($('prof'), $('profInfo'), selected); });
 
 /* ---------- Suche: Orte, Gipfel, Hütten, Routen ---------- */
-const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/([aou])e/g, '$1').replace(/[-–'’.\s]+/g, ' ').trim(); // „franz senn“ findet „Franz-Senn-Hütte“
+const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/\b(st\.|sankt|saint|santa?|sveti)(?=[\s-])/g, 'st').replace(/([aou])e/g, '$1').replace(/[-–'’.\s]+/g, ' ').trim(); // „franz senn“ findet „Franz-Senn-Hütte“
 let qTimer = null, qSeq = 0;
 function closeSearch() { clearTimeout(qTimer); qSeq++; lastGeo = []; $('qres').hidden = true; }
 $('q').addEventListener('input', () => {
@@ -671,10 +684,10 @@ $('bLayers').onclick = () => {
   m.innerHTML = `<button data-b="map" role="menuitemradio" aria-checked="${layerState.base === 'map'}">${t('lMap')}</button>
     <button data-b="sat" role="menuitemradio" aria-checked="${layerState.base === 'sat'}">${t('lSat')}</button><hr>
     <button data-t="slope" role="menuitemcheckbox" aria-checked="${layerState.slope}">${t('lSlope')} <span>${layerState.slope ? '✓' : ''}</span></button>
-    ${layerState.slope ? `<div class="leg"><span><i style="background:#f5dc00"></i>30°</span><span><i style="background:#ff8c00"></i>35°</span><span><i style="background:#e61e1e"></i>40°</span><span><i style="background:#9628aa"></i>45°</span><span>${t('slopeZoom')}</span><span>${t('steepNote')}</span></div>` : ''}
+    ${layerState.slope ? `<div class="leg"><span><i style="background:#f5dc00"></i>30°</span><span><i style="background:#ff8c00"></i>35°</span><span><i style="background:#e61e1e"></i>40°</span><span><i style="background:#9628aa"></i>45°</span>${slopeBad ? `<b class="miss">⚠ ${t('slopeBad')}</b>` : ''}<span>${t('slopeZoom')}</span><span>${t('steepNote')}</span></div>` : ''}
     <button data-t="hill" role="menuitemcheckbox" aria-checked="${layerState.hill}">${t('lHill')} <span>${layerState.hill ? '✓' : ''}</span></button>
     ${baseOk ? '' : `<div class="leg">${t('baseOffline')}</div>`}`;
-  m.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.b) layerState.base = b.dataset.b; else layerState[b.dataset.t] = !layerState[b.dataset.t]; applyLayers(); $('bLayers').click(); $('bLayers').click(); };
+  m.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.b) layerState.base = b.dataset.b; else layerState[b.dataset.t] = !layerState[b.dataset.t]; applyLayers(); if (b.dataset.t === 'slope') { slopeBad = true; reloadSlope(); } $('bLayers').click(); $('bLayers').click(); };
 };
 
 /* ---------- Aufnahme mit echtem GPS (oder Simulation) ---------- */
@@ -881,7 +894,7 @@ function liftsNear(c) {
   }
   return (liftGrid.get(Math.floor(c[0] * 100) * 1e5 + Math.floor(c[1] * 100)) || []).filter((l) => c[0] >= l.b[0] - 6e-4 && c[0] <= l.b[2] + 6e-4 && c[1] >= l.b[1] - 4e-4 && c[1] <= l.b[3] + 4e-4);
 }
-const analyseTrack = (pts, a) => Track.analyse(pts, { slow: a !== 'ski', onLift: a === 'ski' ? midLift : null, near: a === 'ski' ? liftsNear : null, noLift: a !== 'ski' && a !== 'skitour' });
+const analyseTrack = (pts, a) => Track.analyse(pts, { slow: a !== 'ski', onLift: a === 'ski' ? midLift : null, near: a === 'ski' || a === 'skitour' ? liftsNear : null, noLift: a !== 'ski' }); // außerhalb der Piste zählt nur ein bekannter Lift, sonst hieße ein schneller Aufstieg „Lift“
 let live = null; // Zwischenstand der laufenden Aufnahme, höchstens alle 5 Sekunden neu
 function liveStats() {
   if (live && live.rec === rec && Date.now() - live.at < 5000) return live;
@@ -1019,9 +1032,9 @@ async function stopRec() {
   finishRec(r);
 }
 async function finishRec(r) {
-  if (r.area === 'ski') { // Pisten und Lifte entlang der Strecke laden, damit die Abfahrten Namen bekommen; ohne Netz nicht warten
+  if (r.area === 'ski' || r.area === 'skitour') { // Pisten und Lifte entlang der Strecke laden, damit die Abfahrten Namen bekommen; ohne Netz nicht warten
     let w = 180, s = 90, e = -180, n = -90; for (const { c } of r.pts) { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); }
-    await Promise.race([loadBox(w, s, e, n), new Promise((ok) => setTimeout(ok, 3000))]);
+    await Promise.race([Promise.all(keysFor(w, s, e, n).map(loadChunk)), new Promise((ok) => setTimeout(ok, 3000))]);
   }
   await fillAlts(r.pts);
   const last = r.pts.at(-1); if (r.seen > last.t) r.pts.push({ ...last, t: r.seen }); // bis zum Schluss am selben Ort gestanden
@@ -1186,7 +1199,7 @@ function splitNotice() {
 }
 let resetArm = 0;
 function confirmReset() { if (Date.now() - resetArm < 4000) return true; resetArm = Date.now(); toast(t('resetConfirm')); return false; }
-function renderAvatar() { $('avatar').textContent = (profile.name || '?').slice(0, 1).toUpperCase(); $('avatar').setAttribute('aria-label', t('tab_profile')); }
+function renderAvatar() { $('avatar').textContent = ([...(profile.name || '?')][0]).toUpperCase(); $('avatar').setAttribute('aria-label', t('tab_profile')); }
 $('avatar').onclick = () => showTab('profile');
 
 /* ---------- Erster Start ---------- */
@@ -1228,9 +1241,29 @@ function openDialog(html) {
   b.tabIndex = -1; (same || b).focus({ preventScroll: true });
 }
 function closeDialog() { $('dlg').hidden = true; behind().forEach((e) => (e.inert = false)); if (dlgFrom?.isConnected && dlgFrom !== document.body) dlgFrom.focus({ preventScroll: true }); dlgFrom = null; }
+/* Zurück-Taste am Handy: schließt erst, was offen ist, statt die App samt Aufnahme zu beenden */
+let backArmed = false;
+function armBack() { if (backArmed || !matchMedia('(pointer: coarse)').matches) return; history.pushState({ sr: 1 }, ''); backArmed = true; }
+function closeTop() { // true: etwas wurde geschlossen
+  if (!$('dlg').hidden) { $('dlgBody').querySelector(DLG_NO + ',#oBack,#dOk')?.click(); return true; }
+  if (!$('layerMenu').hidden) { $('bLayers').click(); return true; }
+  if (!$('qres').hidden) { closeSearch(); return true; }
+  if (replay) { $('rpClose').click(); return true; }
+  if (tabNow !== 'map') { showTab('map'); return true; }
+  if (selected && !rec) { selected = null; setSel(null); renderSheet(); return true; }
+  return false;
+}
+addEventListener('click', armBack, true);
+addEventListener('popstate', (e) => {
+  if (e.state?.sr) { backArmed = true; return; } if (!backArmed || location.hash) return; // ein Link in der Adresse ist kein Zurück
+  backArmed = false; if (closeTop()) return armBack();
+  if (rec) { armBack(); return toast(t('backRec'), 6000); }
+  toast(t('backAgain'));
+});
+const DLG_NO = '#pX,#dClose,#dCancel,#lawBack,#shutNo,#shutOk,#lnkOk,#frNo,#frNameX';
 addEventListener('keydown', (e) => { // Escape tippt auf „Abbrechen“, damit wartende Fragen eine Antwort bekommen
   if (e.key !== 'Escape') return; if (!$('layerMenu').hidden) return $('bLayers').click();
-  if (!$('dlg').hidden) $('dlgBody').querySelector('#pX,#dClose,#dCancel,#lawBack,#shutNo,#shutOk,#lnkOk,#frNo,#frNameX')?.click();
+  if (!$('dlg').hidden) $('dlgBody').querySelector(DLG_NO)?.click();
 });
 /* Für Vorleseprogramme: nur wenn sich etwas Wichtiges ändert */
 function say(msg) { $('live').textContent = ''; setTimeout(() => ($('live').textContent = msg), 50); }
