@@ -38,6 +38,7 @@ async function planPdf(r) {
   text(t(r.steps ? 'planPdfHow' : 'planPdfHowWalk'), 28, { b: 1, col: '#b0008a' }); y += 14;
   if (r.plan === 'ski') { const i = openInfo(r); font(24); const l = lines(i[1], PDF_W - 2 * PDF_M - 40), h = l.length * 33 + 26; x.fillStyle = i[0] === 'okbox' ? '#dcfce7' : i[0] === 'warn' ? '#fef3c7' : '#fee2e2'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
   if (lawKind(area, r) === 'full') { const i = lawPdf(r); font(24); const l = i[1].flatMap((s) => lines(s, PDF_W - 2 * PDF_M - 40)), h = l.length * 33 + 26; x.fillStyle = i[0] === 'stop' ? '#fee2e2' : '#fef3c7'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
+  if (isWalk() && r.kind === 'w') { const i = shutPdf(r); font(24); const l = i[1].flatMap((s) => lines(s, PDF_W - 2 * PDF_M - 40)), h = l.length * 33 + 26; x.fillStyle = i[0] ? '#fee2e2' : '#fef3c7'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
   drawPdfMap(x, r, PDF_M, y, PDF_W - 2 * PDF_M, PDF_H - 120 - y);
 
   if (r.steps) {

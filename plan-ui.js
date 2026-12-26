@@ -62,6 +62,7 @@ function drawPlanDialog() {
     <div class="q"><b>${t('planLevel')}</b><div class="chips" id="pLvl">${[1, 2, 3, 4].map((l) => chip('l', l, q.level === l, t('level' + l))).join('')}</div>${!ski ? '' : `${q.two ? '' : `<span class="hint">${t('planLevelHint')}</span>`}<div class="chips"><button id="pTwo" aria-pressed="${q.two}">👨‍👩‍👧 ${t('famBtn')}</button></div>`}</div>
     ${ski && q.two ? `<div class="q"><b>${t('famLevel2')}</b><div class="chips" id="pLvl2">${[1, 2, 3, 4].map((l) => chip('l', l, q.level2 === l, t('level' + l))).join('')}</div><span class="hint">${t('famHint')}</span></div>` : ''}
     <div class="q"><b>${t('planHours')}</b><div class="stepper"><button id="pLess" aria-label="−">−</button><output id="pH">${fmtDur(q.hours * 3600000)}</output><button id="pMore" aria-label="+">+</button></div></div>
+    ${m === 'walk' ? `<div class="q"><b>${t('shutWhen')}</b><input type="datetime-local" id="pAt" value="${localIso(tripStart())}" aria-label="${t('shutWhen')}"><span class="hint">${t('shutWhenHint')}</span></div>` : ''}
     ${m === 'match' ? '' : `<div class="q"><b>${t('planPref')}</b><span class="hint">${t('planMulti')}</span><div class="chips" id="pPref">${PLAN_PREFS[m].map((p) => chip('p', p, q.prefs.includes(p), PREF_EM[p] + ' ' + t((ski ? 'prefSki_' : 'pref_') + p))).join('')}${ski ? '' : `<button id="pBrk" aria-pressed="${q.brk}">☕ ${t('planBreak')}</button>`}</div></div>`}
     <button class="btn wide" id="pGo">${t('planGo')}</button>`);
   const press = (box, attr, set) => { if ($(box)) $(box).onclick = (e) => { const b = e.target.closest('button[data-' + attr + ']'); if (!b) return; set(b.dataset[attr]); $(box).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); }; };
@@ -78,6 +79,7 @@ function drawPlanDialog() {
   };
   const hrs = (d) => { q.hours = Math.max(1, Math.min(8, q.hours + d)); $('pH').textContent = fmtDur(q.hours * 3600000); };
   $('pLess').onclick = () => hrs(-0.5); $('pMore').onclick = () => hrs(0.5);
+  if ($('pAt')) $('pAt').onchange = () => { const v = +new Date($('pAt').value); if (Number.isFinite(v)) tripAt = v; };
   if ($('pBrk')) $('pBrk').onclick = () => { q.brk = !q.brk; $('pBrk').setAttribute('aria-pressed', q.brk); };
   let tm = null, sug = [];
   const drawSug = () => { if ($('pSug')) $('pSug').innerHTML = sug.map((s, i) => `<button data-s="${i}"><b>${esc(s.name)}</b> <span class="small mut">${esc(s.sub || '')}</span></button>`).join(''); };
@@ -125,16 +127,17 @@ async function loadStarts() {
 async function walkNet(c, reach) {
   const key = c.join() + reach; if (planNet?.key === key) return planNet.G;
   const dy = reach / 110.5, dx = reach / (111.3 * Math.cos(c[1] * rad)), box = [c[0] - dx, c[1] - dy, c[0] + dx, c[1] + dy];
-  await placesReady; await Promise.all([loadBox(box[0] - 0.25, box[1] - 0.25, box[2] + 0.25, box[3] + 0.25), loadChunk('long')]);
+  await placesReady; await Promise.all([loadBox(box[0] - 0.25, box[1] - 0.25, box[2] + 0.25, box[3] + 0.25), loadWays('long')]);
   const lines = [], inn = (p) => p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3];
   const cut = (r, ll, alts) => { let a = []; const flush = (i) => { if (a.length > 1) lines.push({ name: r.name, osm: r.osm, ll: a, alts: alts && alts.slice(i - a.length, i) }); a = []; }; ll.forEach((p, i) => (inn(p) ? a.push(p) : flush(i))); flush(ll.length); };
   for (const r of [...ROUTES.values()]) if (r.kind === 'w' && r.b[2] > box[0] && r.b[0] < box[2] && r.b[3] > box[1] && r.b[1] < box[3]) { cut(r, r.ll, r.alts); for (const x of r.extra) cut(r, x, null); }
+  for (const p of PATHS.values()) for (const l of p.lines) if (boxHit(l.b, box)) cut(l, l.ll, null); // Wege, die zu keiner markierten Route gehören
   // Nebenstücke haben keine gespeicherte Höhe: aus dem Höhenmodell ergänzen
   const known = new Map(), k = (p) => p.join(); for (const l of lines) if (l.alts) l.ll.forEach((p, i) => known.set(k(p), l.alts[i]));
   const miss = new Map(); for (const l of lines) if (!l.alts) for (const p of l.ll) if (!known.has(k(p))) miss.set(k(p), p);
   await Promise.all([...miss].map(async ([id, p]) => { const a = await elevAt(p[0], p[1]); if (Number.isFinite(a)) known.set(id, Math.round(a)); }));
   const G = Planner.buildWalk(lines.filter((l) => l.alts || l.ll.every((p) => known.has(k(p)))).map((l) => (l.alts ? l : { ...l, alts: l.ll.map((p) => known.get(k(p))) })), c);
-  planNet = { key, G }; return G;
+  G.box = box; planNet = { key, G }; return G;
 }
 
 /* ---------- Berechnen ---------- */
@@ -211,8 +214,9 @@ function skiRoute(q, r, live) {
 }
 let walkAlt = null;
 async function makeWalk(q) {
-  const v = q.area === 'trail' ? 8 : 4, reach = Math.min(16, Math.max(4, q.hours * v * 0.45)), G = await walkNet(q.place.c, reach);
-  const key = JSON.stringify([q.area, q.place.c, q.level, q.hours, q.prefs, q.brk]);
+  const v = q.area === 'trail' ? 8 : 4, reach = Math.min(16, Math.max(4, q.hours * v * 0.45)), G = await walkNet(q.place.c, reach), start = tripStart();
+  await loadCH(G.box); markNet(G, start, q.hours); // Gesperrtes meiden
+  const key = JSON.stringify([q.area, q.place.c, q.level, q.hours, q.prefs, q.brk, +start, SHUT.size]);
   if (walkAlt?.key !== key || walkAlt.i + 1 >= walkAlt.list.length) {
     const seed = walkAlt?.key === key ? walkAlt.seed + 1 : 1, near = (p) => Math.abs(p[1] - q.place.c[1]) < 0.15 && Math.abs(p[0] - q.place.c[0]) < 0.22;
     const pois = [...PLACES.peaks.filter(near).map((p) => ({ c: [p[0], p[1]], name: p[2], ele: p[3], type: 'peak' })), ...PLACES.huts.filter(near).map((p) => ({ c: [p[0], p[1]], name: p[2], ele: p[3], type: 'hut' }))];
@@ -331,6 +335,8 @@ function renderPlan() {
     <div class="stats">${ski ? stat(fmtDur(r.planH * 3600000), 'duration') + stat(fmtDist(S.runM), 'planPistes') + stat(S.lifts, 'lifts') + stat(fmtN(Math.round(S.down)) + ' m', 'planDown', 'dnc') + stat(fmtN(r.top) + ' m', 'highest')
     : stat(fmtDur((match ? r.fullH : r.planH) * 3600000), 'timeForYou') + stat(fmtDist(r.len), 'length') + stat(fmtN(r.gain) + ' m', 'ascent', 'upc') + stat(fmtN(r.top) + ' m', 'highest') + stat(r.steep + '°', 'steepest') + stat(t(r.loop ? 'loop' : 'oneWay'), 'type')}</div>
     ${mix.length ? `<div><div class="mix">${mix.map((x) => `<i style="flex:${x.m};background:${PISTE_COL[x.g]}"></i>`).join('')}</div><p class="hint">${mix.map((x) => `${t('planPiste' + x.g)} ${fmtDist(x.m)}`).join(' · ')}</p></div>` : ''}
+    ${detourNote(r)}
+    ${shutForRoute(r)}
     ${ski ? '' : lawForRoute(r)}
     ${ski ? openHtml(r) : ''}
     <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
