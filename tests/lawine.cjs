@@ -126,6 +126,18 @@ const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-1.j
     check('Meldungen: beide genannt, einmal je Annäherung, alte still', h === '1,2,true,false', h);
     await ctx.close();
   });
+  jobs.push(async () => { // Funde aus dem SkiRoute-Test
+    const { page, ctx } = await open({ area: 'ski', time: D + 'T18:00:00+01:00', feed: { [D]: 2, [N]: 4 }, init: { 'sr.lawWatch': { name: 'Ischgl', c: [10.3, 46.98] } } });
+    const k = await page.evaluate(() => { const p = (o) => lawKind('ski', { kind: 'p', id: 'x', grade: 2, ...o }) || '-'; return [p({}), p({ name: 'Skiroute 56' }), p({ osm: 'freeride' }), p({ free: true }), p({ grade: 4, osm: 'expert' })].join(); });
+    check('Skirouten zählen als Gelände, Pisten nicht', k === '-,full,full,full,full', k);
+    check('Offen gemeldete schwere Piste ist kein Gelände', await page.evaluate(() => { const o = openNow; openNow = { at: Date.now(), live: { run: new Map([['x', 'open']]), lift: new Map() } }; const v = lawKind('ski', { kind: 'p', id: 'x', grade: 4, osm: 'expert' }); openNow = o; return v === null; }));
+    const a = await page.evaluate(async () => { $('alarmOk')?.click(); store.del('sr.lawSeen'); rec = { area: 'ski', route: null, pts: [{ c: [12.2, 47.47], t: Date.now() }] }; await lawCheck(); rec = null; return $('alarm')?.innerText || ''; });
+    check('Skitag: beobachtetes Gebiet warnt, abends mit „morgen“', a.includes('4 von 5') && a.includes('morgen Stufe 4'), a.slice(0, 90));
+    const h = await page.evaluate(async () => { $('alarmOk')?.click(); const go = async (acc) => { closeDialog(); navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { longitude: 10.3, latitude: 46.98, accuracy: acc } }); await reportHazard(); return $('dlg').hidden ? 'nein' : $('dlgBody').querySelector('.warn') ? 'hinweis' : 'ja'; }; return [await go(8), await go(90), await go(2500)].join(); });
+    check('Meldung nur mit genauem Standort', h === 'ja,hinweis,nein', h);
+    check('Sicherheit zeigt den gesuchten Ort', await page.evaluate(() => { closeDialog(); me = [10.3, 46.98]; focus = { name: 'Söll', c: [12.19, 47.5] }; showTab('safe'); return $('pSafe').innerText.includes('Söll'); }));
+    await ctx.close();
+  });
   jobs.push(async () => { // Route für mich schlägt nichts vor, wovon die App abrät
     const { page, ctx } = await open({ feed: { [D]: 4 } });
     const r = await page.evaluate(async () => { const o = []; for (const level of [2, 3, 4]) for (const hours of [3, 5]) { const x = await makeMatch({ area: 'skitour', place: { name: 'x', c: [10.3, 46.98] }, level, hours, seed: 1 }); o.push(!x || x.none || lawAdvice(lawAt(x.ll), x)); } return o; });
