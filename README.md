@@ -16,6 +16,7 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 - **Sportart verschieben:** Feld `app` in `AREAS` (`app.js`) ändern.
 - **Name, Adresse, Voreinstellungen:** `apps.js`, dazu Titel und Beschreibung in der jeweiligen `index.html` und `manifest.webmanifest`. Farben stehen in `style.css` unter `:root[data-app=tour]`. In `i18n.js` stehen `{app}` und `{other}` für die Namen.
 - **Neues Skript:** in beide `index.html` und in `CORE` in `sw.js` eintragen. `tests/apps.cjs` prüft das.
+- **App-Dateien geändert:** `V` in `sw.js` erhöhen. Bei schwachem Empfang startet die App nach 3 Sekunden mit der gespeicherten Fassung, und die wird nur mit neuem `V` erneuert. `tests/start.cjs` prüft den Start.
 - **Links:** Gehört die Sportart eines geteilten Links zur anderen App, leitet `openLink` dorthin weiter. Links von vor der Teilung funktionieren so weiter.
 - **Speicher:** Touren, Profil, Freunde und Meldungen sind gemeinsam. Laufende Aufnahme, letzte Route und Kartenebenen hat jede App für sich (`appKey`). Vom iPhone-Home-Bildschirm gestartete Web-Apps haben jeweils einen eigenen Speicher.
 
