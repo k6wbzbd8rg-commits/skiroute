@@ -551,6 +551,7 @@ function renderDetail() {
 const steepCol = (d) => (d < 10 ? '#7fb77e' : d < 20 ? '#e8c547' : d < 30 ? '#f08a24' : '#d7263d');
 let profMarker = null;
 function profileChart(cv, info, r) {
+  if (!cv) return; // inzwischen neu gezeichnet
   const w = cv.clientWidth, h = cv.clientHeight; if (!w) return;
   const ll = r.ll, alts = r.alts, d = r.dist || cum(ll);
   const dpr = devicePixelRatio || 1; cv.width = w * dpr; cv.height = h * dpr; const c = cv.getContext('2d'); c.scale(dpr, dpr);

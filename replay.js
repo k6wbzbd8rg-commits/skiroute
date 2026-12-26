@@ -112,7 +112,8 @@ function trimTour(x, i, j) {
   const share = (f) => { const whole = f(all); return whole ? f(pts) / whole : 0; }; // Anteil an der ganzen Aufnahme, gemessen an den gespeicherten Punkten
   const climb = (l, dir) => { const a = alts(l).map((v) => v * dir); return a.length ? gainOf(a) : 0; };
   const quiet = segs.filter((s) => s.k === 'lift' || s.k === 'pause');
-  const vmax = pts.reduce((m, p) => (quiet.some((s) => p.t >= s.t0 && p.t <= s.t1) ? m : Math.max(m, p.v ?? 0)), 0) || A.vmax;
+  const edge = (p) => (i > 0 && p.t - t0 < 6000) || (j < x.pts.length - 1 && t1 - p.t < 6000); // am Schnitt zählt das Tempo schon das Abgeschnittene mit
+  const vmax = pts.reduce((m, p) => (edge(p) || quiet.some((s) => p.t >= s.t0 && p.t <= s.t1) ? m : Math.max(m, p.v ?? 0)), 0) || A.vmax;
   const { ratio, ...keep } = x; // der Vergleich mit dem Plan galt für die ganze Aufnahme
   return { ...keep, date: i ? t0 : x.date, dur: t1 - t0, moving: t1 - t0 - sum('pause', 'ms'), pauseMs: sum('pause', 'ms'), runMs: sum('run', 'ms'), liftMs: sum('lift', 'ms'), segs,
     dist: Math.round(x.dist * share(len)), up: Math.round(x.up * share((l) => climb(l, 1))), down: Math.round(x.down * share((l) => climb(l, -1))), vmax: Math.min(x.vmax, vmax),
