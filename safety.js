@@ -97,7 +97,9 @@ function lawAt(pts) {
   const home = [...found.values()].find((x) => x.inside)?.r || [...found.values()][0]?.r || null;
   return { ...main, today: today.lv, next: next ? next.lv : null, part: main.part || !!(next?.lv && next.part), reg: main.reg || home, regions: found.size, all: [...found.keys()], old: !!main.lv && Date.now() - main.at > 3 * 3600000 };
 }
-const lawKind = (a = area, r = null) => (r?.kind === 's' || r?.kind === 'n' || a === 'skitour' || a === 'schneeschuh' || (a === 'ski' && r?.kind === 'p' && r.grade === 4) ? 'full' : a === 'wandern' || a === 'trail' ? 'high' : null);
+/* Ungesicherte Abfahrten im Skigebiet: Skirouten und Freeride, egal wie schwer. Sehr schwere Pisten (Grad 4) nur, wenn sie nicht als offen gemeldet sind. */
+const offPiste = (r) => r?.kind === 'p' && (!!r.free || r.osm === 'freeride' || r.osm === 'extreme' || /skiroute|itin[eé]ra/i.test(r.name || '') || (r.grade === 4 && openSt('run', r.id) !== 'open'));
+const lawKind = (a = area, r = null) => (r?.kind === 's' || r?.kind === 'n' || a === 'skitour' || a === 'schneeschuh' || (a === 'ski' && offPiste(r)) ? 'full' : a === 'wandern' || a === 'trail' ? 'high' : null);
 /* mix: Meter Gelände, blau, rot, schwarz, Skiroute oder Freeride (nicht gesichert), von Hand ergänzt. */
 /* Aufstieg praktisch ganz auf der Piste: gesicherter Bereich, solange sie geöffnet ist. Bei Stufe 5 gilt das nicht mehr. */
 const onPiste = (r) => !!(r?.piste && !r.hand && r.mix && r.mix[0] + r.mix[4] + (r.mix[5] || 0) <= 0.05 * r.mix.reduce((a, b) => a + b, 0));
@@ -216,18 +218,20 @@ function lawNote(lv, tell, l) {
   store.set('sr.lawSeen', { day, r: seen });
   if (!tell || lv < LAW_WARN || lv <= before) return;
   const msg = t('lawTitle', { n: lv, w: t('lawName' + lv) }) + (l?.reg ? ' · ' + (lang === 'de' ? l.reg.n : l.reg.e || l.reg.n) : ''), text = t((lv >= LAW_STOP ? 'lawStop' : 'law3') + (onFoot(rec?.area) ? 'Foot' : ''));
-  alarm('law', `${msg}. ${text}`);
+  const later = l?.next && l.next > l.today && l.next === lv ? t('lawNext', { a: l.today || '–', b: l.next }) + '. ' : ''; // abends kann der Bericht für morgen gemeint sein
+  alarm('law', `${msg}. ${later}${text}`);
   if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.getRegistration().then((g) => g?.showNotification(msg, { body: text, icon: APP.icon, tag: 'lawine-' + APP.id, data: appUrl(APP) })).catch(() => {});
 }
 const okSpot = (c) => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]);
 const watched = () => { const w = store.get('sr.lawWatch', null); return okSpot(w?.c) ? w : null; };
 const regionName = (c) => { const l = lawRegionsAt(c), r = (l.find((x) => x.inside) || l[0])?.r; return r ? (lang === 'de' ? r.n : r.e || r.n) : null; };
-const lawPlace = () => rec?.pts.at(-1)?.c || watched()?.c || null;
+const lawTouring = () => !!rec && !rec.sim && !!lawKind(rec.area, rec.route); // beim Pistenfahren zählt nur das beobachtete Gebiet
+const lawPlace = () => (lawTouring() && rec.pts.at(-1)?.c) || watched()?.c || null;
 async function lawCheck() {
-  const c = lawPlace(); if (!c || (rec && (rec.sim || !lawKind(rec.area, rec.route)))) return;
+  const c = lawPlace(), tour = lawTouring() && !!rec.pts.length; if (!c || rec?.sim) return;
   await loadLaw(); const l = lawAt([c]);
   if (l.lv) lawNote(l.lv, true, l);
-  else if (rec && !rec.lawBlind && !(lawKind(rec.area, rec.route) === 'high' && lawQuiet(l, rec.route))) { rec.lawBlind = true; alarm('law', `${t('lawNone')}. ${t('lawNoneText')}`); } // einmal je Aufnahme
+  else if (tour && rec && !rec.lawBlind && !(lawKind(rec.area, rec.route) === 'high' && lawQuiet(l, rec.route))) { rec.lawBlind = true; alarm('law', `${t('lawNone')}. ${t('lawNoneText')}`); } // einmal je Aufnahme
 }
 function lawStep() { if (rec && !rec.sim && Date.now() - (rec.lawAt || 0) > 5 * 60000) { rec.lawAt = Date.now(); lawCheck(); } }
 /* ---------- Alarm: bleibt stehen, bis er bestätigt ist ---------- */
@@ -263,17 +267,19 @@ const saveHazards = (h) => { store.set('sr.hazards', h); drawHazards(); };
 const hzAge = (at) => `${fmtDate(at)}, ${clockTime(at)}`;
 const hzOld = (h) => Date.now() - h.at > (HZ_SNOW.includes(h.k) ? 2 : 180) * 864e5; // Schnee ändert sich schnell, Spalten und Steinschlag über die Saison
 function drawHazards() { const s = map?.getSource('hz'); s && s.setData(fc(hazards().map((h) => ({ type: 'Feature', properties: { at: h.at, old: hzOld(h) }, geometry: { type: 'Point', coordinates: h.c } })))); }
+let hzAcc = 0; // Genauigkeit der letzten Abfrage in m
 function hzPosition() { // aktuelle Position, notfalls frisch abgefragt
-  const p = rec && !rec.sim ? rec.pts.at(-1) : null; if (p && Date.now() - p.t < 60000) return Promise.resolve(p.c); // nur, wenn der Punkt frisch und echt ist
+  const p = rec && !rec.sim ? rec.pts.at(-1) : null; if (p && Date.now() - p.t < 60000) { hzAcc = 0; return Promise.resolve(p.c); } // nur, wenn der Punkt frisch und echt ist
   if (!('geolocation' in navigator)) return Promise.resolve(null);
   toast(t('locating'), 15000);
-  return new Promise((ok) => navigator.geolocation.getCurrentPosition((p) => { hideToast(); const q = [p.coords.longitude, p.coords.latitude]; if (mapReady) showMe(q); ok(q); }, () => { hideToast(); ok(null); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }));
+  return new Promise((ok) => navigator.geolocation.getCurrentPosition((p) => { hideToast(); hzAcc = p.coords.accuracy || 0; const q = [p.coords.longitude, p.coords.latitude]; if (mapReady) showMe(q); ok(q); }, () => { hideToast(); ok(null); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }));
 }
 async function reportHazard() {
   const c = await hzPosition(); if (!c) return toast(t('needPosition'));
+  if (hzAcc > 200) return toast(t('hzVague', { d: fmtDist(hzAcc) }), 7000); // eine Meldung am falschen Hang schadet mehr, als sie nützt
   let k = null;
   const group = (h, list) => `<b>${t(h)}</b><div class="chips">${list.map((x) => `<button data-k="${x}" aria-pressed="false">${t('hz_' + x)}</button>`).join('')}</div>`;
-  openDialog(`<h2>${t('reportHazard')}</h2><p class="hint">${t('hzHow')}</p><div class="stack">${group('hzSnow', HZ_SNOW)}${group('hzSpot', HZ_PLACE)}
+  openDialog(`<h2>${t('reportHazard')}</h2><p class="hint">${t('hzHow')}</p>${hzAcc > 50 ? `<p class="warn">${t('hzRough', { d: fmtDist(hzAcc) })}</p>` : ''}<div class="stack">${group('hzSnow', HZ_SNOW)}${group('hzSpot', HZ_PLACE)}
     <label class="f">${t('hzNote')}<input type="text" id="hzText" maxlength="140"></label></div>
     <button class="btn wide" id="hzSave" disabled>${t('hzSave')}</button><button class="btn alt wide" id="dCancel">${t('cancel')}</button>`);
   $('dlgBody').querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { k = b.dataset.k; $('dlgBody').querySelectorAll('[data-k]').forEach((x) => x.setAttribute('aria-pressed', x === b)); $('hzSave').disabled = false; }));
@@ -300,7 +306,7 @@ async function shareHazard(h) { // die ganze Meldung steckt im Link, ein Server 
   try { await navigator.clipboard.writeText(text + '\n' + url); toast(t('hzCopied')); } catch { openDialog(`<h2>${t('hzShare')}</h2><textarea rows="5" readonly>${esc(text + '\n' + url)}</textarea><button class="btn wide" id="hzOk">${t('close')}</button>`); $('hzOk').onclick = closeDialog; }
 }
 function parseHazard(hash) {
-  const m = /^#m=(\w+),(-?[\d.]+),(-?[\d.]+),(\d{12,13})(?:,(.*))?$/.exec(hash); if (!m) return null;
+  const m = /^#m=(\w+),(-?[\d.]+),(-?[\d.]+),(\d{13})(?:,(.*))?$/.exec(hash); if (!m) return null;
   const c = [+m[2], +m[3]], at = +m[4]; let n; try { n = m[5] ? decodeURIComponent(m[5]).slice(0, 140) : undefined; } catch {}
   if (![...HZ_SNOW, ...HZ_PLACE].includes(m[1]) || !(c[0] > 3.5 && c[0] < 18.5 && c[1] > 42.8 && c[1] < 49.2) || at > Date.now() + 36e5) return null;
   return { k: m[1], c, at, n, from: 1 };
@@ -327,7 +333,7 @@ function hazardStep(pos) {
 
 /* ---------- Seite Sicherheit ---------- */
 function renderSafe() {
-  const w = watched(), here = me ? { name: t('myPlace'), c: me } : focus || { name: t('lawMapCenter'), c: map ? map.getCenter().toArray() : store.get('sr.view', { c: [11.2, 47.05] }).c };
+  const w = watched(), here = focus ? { ...focus, name: focus.name === t('yourLocation') ? t('myPlace') : focus.name } : me ? { name: t('myPlace'), c: me } : { name: t('lawMapCenter'), c: map ? map.getCenter().toArray() : store.get('sr.view', { c: [11.2, 47.05] }).c };
   const same = w && hav(w.c, here.c) < 1000, hz = hazards();
   $('pSafe').innerHTML = `<div class="inner">
     <h1>${t('tab_safe')}</h1>
