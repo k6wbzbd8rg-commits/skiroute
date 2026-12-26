@@ -74,6 +74,24 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auch der Bericht für morgen. Warnungen kommen nur, solange die App läuft; bei geschlossener App bräuchte es einen Server. Meldungen liegen auf dem Gerät und lassen sich als Link (`#m=`) teilen.
 
+## Wanderwege und Sperren
+
+**Bestand** (OpenStreetMap, Stand 24.12.2026): Die Routen in `data/c_*.json` und `data/long.json` bleiben unverändert. `data/w1_*.json` ergänzt je Kachel fehlende markierte Wege und benannte Wege als Routen (`r`), unbenannte Wanderwege und Verbindungen als Netz für Karte und Planer (`w`), Schwierigkeit bestehender Routen (`g`), schwere Abschnitte (`s`) und eingetragene Sperren (`c`). Wege, die nicht in OpenStreetMap stehen, fehlen. Pfade ohne Namen und ohne Wanderangabe sind absichtlich nicht dabei.
+
+**Sperren** (`closures.js`) kommen aus drei Quellen:
+
+- `gorges.js`: 18 Klammen und Wege mit Öffnungszeiten, von Hand aus den dort verlinkten Seiten übernommen. Vor jeder Saison prüfen, besonders Einträge mit festem Datum (`d`).
+- OpenStreetMap: dauerhaft gesperrt, privat, Jahreszeit, Uhrzeit.
+- Schweiz: amtliche Sperren und Umleitungen des Wanderwegnetzes (ASTRA und SchweizMobil über api3.geo.admin.ch), live beim Öffnen einer Route.
+
+Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine gemeinsame offene Quelle für aktuelle Sperren. Die App nennt einen Weg deshalb nie offen, sondern sagt, dass sie keine Sperre kennt.
+
+**Zeit:** Aus der Startzeit und dem Tempo wird berechnet, wann man an der Sperre ist, auch auf dem Rückweg. Der Planer meidet gesperrte Wege, „Umweg suchen“ ersetzt nur das gesperrte Stück.
+
+**Schnee:** Schneehöhe und Neuschnee entlang der Route von Open-Meteo. Das ist ein Modellwert, und die freie Nutzung gilt nur für nicht kommerzielle Apps. Ohne Daten warnt die App im Winter trotzdem.
+
+**Neu bauen:** `tools/wege/README.md`. Der Service Worker behält Dateien unter `/data/` dauerhaft, neue Daten brauchen deshalb einen neuen Namen (`w2_`).
+
 ## Test
 
 `node tests/apps.cjs` prüft die Aufteilung in zwei Apps, Weiterleitung von Links und Übernahme bisheriger Daten.
@@ -83,5 +101,7 @@ Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auc
 `node tests/lawine.cjs` prüft Lawinenstufen, Ausfälle des Berichts und Meldungen.
 
 `node tests/offen.cjs` prüft offene, geschlossene und unbekannte Pisten, alte Meldungen und den Neuschnee-Hinweis.
+
+`node tests/sperren.cjs` prüft Klammen, Öffnungszeiten, Schweizer Sperren, Schnee und Umwege.
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).

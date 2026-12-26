@@ -126,7 +126,7 @@ function openTourLink([, a, id, lon, lat]) {
   const c = spot(lon, lat); if (!AREAS[a]?.kinds.length || !/^[a-z]\w{1,20}$/.test(id) || !c) return false;
   (async () => {
     loadingDialog(); useArea(a); if (!(await mapLoaded())) return linkFailed();
-    await Promise.all([loadBox(c[0] - 0.3, c[1] - 0.3, c[0] + 0.3, c[1] + 0.3), loadChunk('long')]);
+    await Promise.all([loadBox(c[0] - 0.3, c[1] - 0.3, c[0] + 0.3, c[1] + 0.3), isWalk() ? loadWays('long') : loadChunk('long')]);
     if (!ROUTES.has(id)) return linkFailed();
     closeDialog(); openRoute(id);
   })();

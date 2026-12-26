@@ -58,7 +58,7 @@ const AREAS = { // app: zu welcher App die Sportart gehört (apps.js). Die Reihe
 };
 const areasOf = (app, all = true) => Object.entries(AREAS).filter(([, a]) => a.app === app.id && (all || !a.soon));
 const isMine = (k) => AREAS[k]?.app === APP.id;
-const OSM_GRADE = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 3, demanding_alpine_hiking: 4, difficult_alpine_hiking: 4, novice: 1, easy: 1, intermediate: 2, advanced: 3, expert: 4, freeride: 4, extreme: 4 };
+const OSM_GRADE = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 3, demanding_alpine_hiking: 4, difficult_alpine_hiking: 4, via_ferrata: 4, novice: 1, easy: 1, intermediate: 2, advanced: 3, expert: 4, freeride: 4, extreme: 4 };
 const GRADE_COL = ['', '#16a34a', '#2563eb', '#dc2626', '#111827'];
 const PISTE_COL = ['', '#2563eb', '#dc2626', '#111827', '#f59e0b']; // blau, rot, schwarz, Freeride/Experten
 
@@ -88,6 +88,7 @@ const decLine = (p) => { const out = []; let x = 0, y = 0; for (let i = 0; i < p
 const decAlt = (a) => { const out = []; let v = 0; for (const d of a) { v += d; out.push(v); } return out; };
 const ROUTES = new Map(), LIFTS = new Map();
 let PLACES = null;
+initShut();
 const placesReady = fetch('data/places.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((p) => { PLACES = p; });
 const CHUNKS = {};
 function gainOf(a) { let up = 0, ref = a[0]; for (const v of a) { if (v - ref >= 3) { up += v - ref; ref = v; } else if (ref - v >= 3) ref = v; } return Math.round(up); }
@@ -105,6 +106,7 @@ function decodeChunk(d) {
   for (const l of d.l || []) if (!LIFTS.has(l.i)) LIFTS.set(l.i, { id: l.i, name: l.n || null, type: l.ty, ll: decLine(l.p), alts: l.a, b: l.b });
 }
 function loadChunk(key) {
+  if (key.startsWith('w1_')) return loadWays(key.slice(3)); // zusätzlicher Weg aus der Suche
   if (!CHUNKS[key]) CHUNKS[key] = getJSON(key === 'long' ? 'data/long.json' : `data/c_${key}.json`).then((d) => { if (d) decodeChunk(d); return true; });
   return CHUNKS[key];
 }
@@ -114,7 +116,7 @@ function keysFor(w, s, e, n) {
   for (let x = Math.floor(w / c); x <= Math.floor(e / c); x++) for (let y = Math.floor(s / c); y <= Math.floor(n / c); y++) if (PLACES.chunks[x + '_' + y]) out.push(x + '_' + y);
   return out;
 }
-const loadBox = (w, s, e, n) => Promise.all(keysFor(w, s, e, n).map(loadChunk));
+const loadBox = (w, s, e, n) => Promise.all(keysFor(w, s, e, n).map(isWalk() ? loadWays : loadChunk));
 
 /* Schwierigkeit: eigene Bewertung aus Höhenmetern, Steilheit, Höhe und OSM-Angabe */
 function analyse(r) {
@@ -126,7 +128,7 @@ function analyse(r) {
     if (run >= 60) maxDeg = Math.max(maxDeg, Math.atan2(Math.abs(r.alts[i] - r.alts[jj]), run) / rad);
   }
   r.steep = Math.round(maxDeg);
-  const osm = OSM_GRADE[r.osm] || 0;
+  const osm = Math.max(OSM_GRADE[r.osm] || 0, OSM_GRADE[r.sac] || 0); // sac: schwerster Abschnitt laut OpenStreetMap (closures.js)
   let g;
   if (r.kind === 's' || r.kind === 'n') {
     const gs = r.gain < 700 ? 1 : r.gain < 1100 ? 2 : r.gain < 1500 ? 3 : 4;
@@ -225,7 +227,8 @@ async function initMap() {
   map.on('load', () => { addLayers(); mapReady = true; applyLayers(); refreshRoutes(); if (!linkOpened) offerDraft(); });
   map.on('moveend', () => { store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); });
   map.on('click', (e) => { if (replay) replay.tap(e.lngLat.toArray()); });
-  map.on('click', 'routes-hit', (e) => { const f = e.features[0]; if (f && mode === 'map') openRoute(f.properties.id); });
+  map.on('click', 'shut', (e) => { if (mode === 'map' && !replay) { e.preventDefault(); shutInfo(e.features[0].properties.id); } });
+  map.on('click', 'routes-hit', (e) => { if (e.defaultPrevented) return; const f = e.features[0]; if (f && mode === 'map') openRoute(f.properties.id); });
   map.on('click', 'hz', (e) => { const h = hazards().find((x) => x.at === e.features[0].properties.at); if (h) openHazard(h); });
   map.on('mouseenter', 'routes-hit', () => (map.getCanvas().style.cursor = 'pointer'));
   map.on('mouseleave', 'routes-hit', () => (map.getCanvas().style.cursor = ''));
@@ -242,6 +245,8 @@ function addLayers() {
   map.addLayer({ id: 'slope', type: 'raster', source: 'slope', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.55 } }, below);
   map.addSource('lifts', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'lifts', type: 'line', source: 'lifts', paint: { 'line-color': '#111', 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': ['match', ['get', 'st'], ['closed', 'unknown'], 0.35, 1] } });
+  map.addSource('paths', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'paths', type: 'line', source: 'paths', paint: { 'line-color': '#7c4a1e', 'line-width': 1.6, 'line-dasharray': [3, 2] } });
   map.addSource('routes', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'routes-case', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 14, 7], 'line-opacity': ['case', ['get', 'dim'], 0.35, 0.9] } });
   map.addLayer({ id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.6, 14, 4], 'line-opacity': ['case', ['get', 'dim'], 0.35, 1] } });
@@ -252,6 +257,9 @@ function addLayers() {
   map.addLayer({ id: 'sel-case', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } });
   map.addLayer({ id: 'sel', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'col'], '#ff1fc7'], 'line-width': ['case', ['==', ['get', 'k'], 'lift'], 4, 6] } });
   map.addLayer({ id: 'sel-lift', type: 'line', source: 'sel', filter: ['==', ['get', 'k'], 'lift'], paint: { 'line-color': '#fff', 'line-width': 2, 'line-dasharray': [2, 2] } }); // Liftfahrten gestrichelt
+  map.addSource('shut', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'shut-case', type: 'line', source: 'shut', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': 8 } });
+  map.addLayer({ id: 'shut', type: 'line', source: 'shut', paint: { 'line-color': '#dc2626', 'line-width': 5, 'line-dasharray': [1, 0.7] } });
   map.addImage('arrow', arrowImg(), { pixelRatio: 2 });
   map.addLayer({ id: 'sel-dir', type: 'symbol', source: 'sel', layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'arrow', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addSource('track', { type: 'geojson', data: fc([]) });
@@ -295,7 +303,7 @@ async function refreshRoutes() {
   if (!mapReady || !PLACES) return;
   const z = map.getZoom(), b = map.getBounds();
   const A = AREAS[area];
-  if (z < 8 || A.soon) { map.getSource('routes').setData(fc([])); map.getSource('lifts').setData(fc([])); lastList = []; if (mode === 'map' && !selected) renderSheet(); return; }
+  if (z < 8 || A.soon) { map.getSource('routes').setData(fc([])); map.getSource('lifts').setData(fc([])); lastList = []; drawShut(); if (mode === 'map' && !selected) renderSheet(); return; }
   await loadBox(b.getWest() - 0.1, b.getSouth() - 0.1, b.getEast() + 0.1, b.getNorth() + 0.1);
   const w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
   const feats = [], list = [];
@@ -312,7 +320,7 @@ async function refreshRoutes() {
   const lifts = [];
   if (A.lifts && z >= 10.5) for (const l of LIFTS.values()) if (!(l.b[2] < w || l.b[0] > e || l.b[3] < s || l.b[1] > n)) lifts.push(lineF(l.ll, { st: openSt('lift', l.id) }));
   map.getSource('lifts').setData(fc(lifts));
-  lastList = list; openWatch();
+  lastList = list; openWatch(); drawShut(); if (isWalk()) loadWaysIndex();
   if (mode === 'map' && !selected) renderSheet();
 }
 
@@ -399,7 +407,7 @@ function renderSheet() {
     ${planTeaser()}
     <p class="hint">${t('forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
-    <div class="list">${shown.map(({ r, d }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
+    <div class="list">${shown.map(({ r, d }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
     <p class="hint">${t('dataNote')}</p></div>`;
   bindTeaser();
   body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
@@ -435,6 +443,7 @@ function renderDetail() {
       <div class="stat"><b>${r.loop ? t('loop') : t('oneWay')}</b><span>${t('type')}</span></div>
     </div>
     ${openForRoute(r)}
+    ${shutForRoute(r)}
     ${lawForRoute(r)}
     ${r.from || r.to ? `<p class="mut">${esc(r.from || '?')} → ${esc(r.to || '?')}</p>` : ''}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
@@ -628,7 +637,7 @@ function offerDraft() {
 async function startRec(simulated, resumed) {
   if (!simulated && !('geolocation' in navigator)) return toast(t('noGeo'));
   if (!simulated && !resumed && store.get(appKey('rec'), null)?.pts?.length > 1) return offerDraft(); // erst die alte Aufnahme klären
-  if (!simulated && !resumed && (!(await lawGate(navRoute)) || rec)) return;
+  if (!simulated && !resumed && (!(await shutGate(navRoute)) || !(await lawGate(navRoute)) || rec)) return;
   rec = resumed || newRec(simulated); savedAt = 0;
   if (!simulated && !resumed) { clearDraft(); if (rec.route) store.set(appKey('recRoute'), rec.route); }
   document.body.classList.add('recording');

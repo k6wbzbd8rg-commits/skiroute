@@ -224,3 +224,10 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 .rank .me b{color:var(--acc)}
 .rank small{display:block;color:var(--mut)}
 .rank .v{font-weight:800;white-space:nowrap}
+.law.shut{color:var(--ink)}
+.shut h3{margin:0}
+.shut.none{border-style:solid;border-color:var(--line)}
+.shut input,.q input[type=datetime-local]{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;min-width:0;box-sizing:border-box}
+.shutl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.shutl li{border-left:4px solid var(--warn);padding-left:10px}
+.shutl li.stop{border-color:#ff2d2d}
