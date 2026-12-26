@@ -2,27 +2,31 @@
 /* Skitouren vom Tal bis zum Gipfel, auch entlang von Pisten. Zusammengesetzt aus OpenStreetMap mit tools/touren (siehe README dort).
    Mehrere Wege vom selben Ort auf denselben Gipfel gehören zu einer Gruppe (grp) und stehen in der Liste als ein Eintrag. */
 const TOUR_HIDE = new Set(), TOUR_NAMES = {}, TOUR_CHUNKS = {};
+const TOUR_SETS = ['t1', 's1']; // t1: aus OpenStreetMap zusammengesetzt, s1: Schweiz, amtlich (swisstopo und SAC)
 let tourKeys = new Set(), tourIndex = null, tourKind = 'all'; // all | tour | piste
 function loadTourIndex() {
-  return (tourIndex ||= Promise.all([placesReady, getJSON('data/t1_index.json')]).then(([, d]) => {
-    if (!d) { tourIndex = null; return; } // ohne Netz: beim nächsten Mal wieder versuchen
-    tourKeys = new Set(d.c); d.hide.forEach((i) => TOUR_HIDE.add(i)); Object.assign(TOUR_NAMES, d.names);
-    if (PLACES) for (const [n, lon, lat, id, key] of d.r) PLACES.routes.push([n, 's', lon, lat, id, 't1_' + key]);
+  return (tourIndex ||= Promise.all([placesReady, ...TOUR_SETS.map((s) => getJSON(`data/${s}_index.json`))]).then(([, ...sets]) => {
+    if (sets.some((d) => !d)) { tourIndex = null; return; } // ohne Netz: beim nächsten Mal wieder versuchen
+    sets.forEach((d, i) => {
+      const s = TOUR_SETS[i] + '_'; d.c.forEach((k) => tourKeys.add(s + k)); d.hide.forEach((id) => TOUR_HIDE.add(id)); Object.assign(TOUR_NAMES, d.names);
+      if (PLACES) for (const [n, lon, lat, id, key] of d.r) PLACES.routes.push([n, 's', lon, lat, id, s + key]);
+    });
   }));
 }
-async function loadTours(key) { // Kachel mit den vorhandenen und den zusammengesetzten Touren
-  await loadTourIndex();
-  await Promise.all([key.startsWith('t1_') ? null : loadChunk(key), loadTourChunk(key.replace('t1_', ''))]);
+async function loadTours(key) { // Kachel mit den vorhandenen, den zusammengesetzten und den amtlichen Touren
+  const k = key.replace(/^[ts]1_/, ''); await loadTourIndex();
+  await Promise.all([k === key ? loadChunk(key) : null, ...TOUR_SETS.map((s) => loadTourChunk(s + '_' + k))]);
 }
 function loadTourChunk(key) {
   if (!tourKeys.has(key)) return null;
-  return (TOUR_CHUNKS[key] ||= getJSON(`data/t1_${key}.json`).then((d) => { if (d) decodeChunk(d); else delete TOUR_CHUNKS[key]; }));
+  return (TOUR_CHUNKS[key] ||= getJSON(`data/${key}.json`).then((d) => { if (d) decodeChunk(d); else delete TOUR_CHUNKS[key]; }));
 }
 /* Zusätzliche Angaben aus den Daten an die Route hängen */
 function tourExtras(rt, r) {
   if (rt.kind !== 's') return;
   if (!rt.name && TOUR_NAMES[rt.id]) rt.name = TOUR_NAMES[rt.id];
   if (!r.g) return;
+  rt.ch = !!r.ch; rt.ways = r.w || null; rt.sacGrade = r.sd || null; rt.official = r.sg || 0; rt.sacIds = r.u || null;
   rt.grp = r.g; rt.piste = !!r.pi; rt.mix = r.m; rt.refs = r.rf || []; rt.cc = r.cc || null; rt.hand = !!r.h;
 }
 const isBuilt = (r) => !!r?.grp;
@@ -33,11 +37,12 @@ const mainColor = (r) => { const m = r.mix.slice(1, 5), i = m.indexOf(Math.max(.
 /* „Piste, meist blau (40, 43a)“ */
 function wayText(r) {
   if (!isBuilt(r)) return '';
+  if (r.ch) return (r.ways ? r.ways[{ fr: 1, it: 2, en: 3 }[lang] || (lang === 'de' ? 0 : 3)] || r.ways[0] : t('viaOther')) + (r.sacGrade ? ` · ${r.sacGrade}` : '');
   if (r.hand) return t('viaLift');
   if (!r.piste) return t('viaOpen');
   return t('viaPiste', { c: t('pc' + mainColor(r)) }) + (r.refs.length ? ` (${r.refs.slice(0, 4).join(', ')})` : '');
 }
-const groupOf = (r) => [...ROUTES.values()].filter((x) => x.grp === r.grp).sort((a, b) => a.hand - b.hand || a.len - b.len);
+const groupOf = (r) => [...ROUTES.values()].filter((x) => x.grp === r.grp).sort((a, b) => a.hand - b.hand || !a.ways - !b.ways || a.len - b.len);
 /* Liste: je Gruppe nur der passendste Weg */
 function onePerGroup(list) {
   const seen = new Map(), out = [];
@@ -64,4 +69,5 @@ function tourInfo(r) {
   return `<p class="mut">${esc(wayText(r))}</p>${ways}${hand}${rule}`;
 }
 function bindTourInfo(body) { body.querySelectorAll('[data-way]').forEach((b) => (b.onclick = () => openRoute(b.dataset.way))); }
-const sourceLink = (r) => (isBuilt(r) ? t('builtFrom') : `<a href="https://www.openstreetmap.org/${r.id[0] === 'r' ? 'relation' : 'way'}/${r.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a>`);
+/* Quelle: swisstopo verlangt die Angabe */
+const sourceLink = (r) => (r.ch ? `© swisstopo, SAC${r.sacIds ? ` · <a href="https://www.sac-cas.ch/de/huetten-und-touren/sac-tourenportal/${r.sacIds[0]}/skitouren/${r.sacIds[1]}" target="_blank" rel="noopener">${t('sacPage')}</a>` : ''}` : isBuilt(r) ? t('builtFrom') : `<a href="https://www.openstreetmap.org/${r.id[0] === 'r' ? 'relation' : 'way'}/${r.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a>`);

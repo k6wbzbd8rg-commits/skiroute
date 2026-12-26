@@ -102,6 +102,7 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 
 - **Nicht vor Ort geprüft:** Die Wege sind berechnet. Was in OpenStreetMap fehlt, fehlt auch hier.
 - **Pistenregeln** (`rule_AT` usw. in `i18n.js`) gelten je Land, nicht je Skigebiet. Quelle: [DAV, Pistentouren in den Alpenländern](https://www.alpenverein.de/artikel/skitouren-auf-pisten-international_541eb00a-b52d-4894-ab1d-19100ce51223), Frankreich: [Leitfaden der Skigebiete](https://www.anmsm.fr/sites/default/files/inline-files/Guide_FNSSDS_ParcoursSkiRandonn%C3%A9e_Automne2022.pdf). Eine freie Quelle dafür, welches Gebiet wann was erlaubt, gibt es nicht.
+- **Schweiz:** `data/s1_*.json` enthält über 5.000 amtliche Skitouren von [swisstopo und SAC](https://data.geo.admin.ch/collections/ch.swisstopo-karto.skitouren), mit SAC-Schwierigkeit und Link zur Beschreibung. Nutzung auch kommerziell erlaubt, die Quelle muss dabeistehen ([Bedingungen](https://www.swisstopo.admin.ch/ogd-conditions)). Rund 1.400 Routen aus fremden Quellen (Petzl-Stiftung, Alpenvereine, Topo-Verlag) sind ausgelassen, weil deren Rechte nicht geklärt sind. Höhen kommen aus dem Geländemodell.
 - **Italien:** Pistenaufstiege stehen in der Liste mit Verbotshinweis und werden im Planer nicht vorgeschlagen.
 - **Von Hand:** `tools/touren/von-hand.json`, bisher nur der Aufstieg unter der Gondel auf die Hohe Salve.
 - **Neu bauen:** `tools/touren/README.md`. Neue Daten brauchen einen neuen Namen (`t2_`), weil `/data/` auf dem Gerät gespeichert bleibt.
