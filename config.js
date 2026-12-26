@@ -1,7 +1,8 @@
 'use strict';
 /* Einstellungen für Konten und Online-Speicher (Supabase). Anleitung: konto/EINRICHTEN.md
    Solange hier etwas fehlt, zeigt die App keine Anmeldung, und alles bleibt auf dem Gerät.
-   Der „Publishable key“ darf öffentlich sein. Den „Secret key“ hier NIE eintragen. */
+   Der „Publishable key“ darf öffentlich sein. Den „Secret key“ hier NIE eintragen.
+   Nach jeder Änderung hier V in sw.js erhöhen, sonst starten Handys bei schwachem Empfang mit den alten Angaben. */
 const CONFIG = {
   supabaseUrl: '', // zum Beispiel https://abcdefgh.supabase.co
   supabaseKey: '', // beginnt mit sb_publishable_
