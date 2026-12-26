@@ -68,5 +68,7 @@ check('Tempo vom Handy wird übernommen', near(kmh(A.vmax), 82.4, 0.2) && A.peak
 A = run([LIFT, [20, 60, 0], RUN]); const lf = of(A, 'lift')[0]; check('Lift-Tempo', near(kmh(lf.m / lf.ms * 1000), 12.9, 6), kmh(lf.m / lf.ms * 1000).toFixed(1));
 const big = day(Array.from({ length: 30 }, () => [LIFT, [30, 60, 0], RUN, [270, 10, 0]]).flat()), t0 = Date.now(); Track.analyse(big);
 check('Ganzer Skitag schnell genug', Date.now() - t0 < 400, `${big.length} Punkte, ${Date.now() - t0} ms`);
+A = run([[1800, 2000, 650], [30, 10, 0], [120, 1000, -300], [60, 200, 40], [120, 1000, -300]], { slow: true, noLift: true, near: () => [] });
+check('Skitour: schneller Aufstieg und Gegenhang sind kein Lift', !of(A, 'lift').length && of(A, 'climb').length >= 1, A.segs.map((s) => s.k).join(', '));
 check('Leere Aufnahme', Track.analyse([]).segs.length === 0);
 process.exit(bad ? 1 : 0);

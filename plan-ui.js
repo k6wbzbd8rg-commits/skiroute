@@ -52,8 +52,9 @@ function bindTeaser() {
 
 /* ---------- Fragebogen ---------- */
 function planDialog() {
-  if (!planQ || planQ.area !== area) {
-    planQ = { area, place: focus ? { name: focus.name, c: focus.c } : null, level: levelOf(), hours: area === 'trail' ? 2 : 4, prefs: area === 'ski' ? ['explore', 'hut'] : ['explore'], brk: false, two: false, level2: Math.max(1, levelOf() - 1), start: null, seed: 1, starts: null };
+  // anderer Ort oder anderes Können seit dem letzten Mal: neu anfangen
+  if (!planQ || planQ.area !== area || (focus && planQ.place?.name !== focus.name) || (planQ.lvl0 || levelOf()) !== levelOf()) {
+    planQ = { lvl0: levelOf(), area, place: focus ? { name: focus.name, c: focus.c } : null, level: levelOf(), hours: area === 'trail' ? 2 : 4, prefs: area === 'ski' ? ['explore', 'hut'] : ['explore'], brk: false, two: false, level2: Math.max(1, levelOf() - 1), start: null, seed: 1, starts: null };
     if (area === 'ski' && planQ.place) loadStarts();
   }
   drawPlanDialog();
@@ -64,7 +65,7 @@ function drawPlanDialog() {
   const custom = q.place && !(ski && SKI_AREAS.some((a) => a[0] === q.place.name));
   openDialog(`<div class="row between dlghead"><h2>✨ ${t('planBtn')}</h2><button class="icon" id="pX" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
     <div class="q"><b>${t(ski ? 'planWhereSki' : 'planWhere')}</b>
-      <div class="chips" id="pAreas">${custom ? `<button aria-pressed="true">📍 ${esc(q.place.name)}</button>` : ''}${ski ? SKI_AREAS.map((a, i) => chip('i', i, q.place?.name === a[0], a[0])).join('') : ''}<button id="pHere">◎ ${t('useLocation')}</button></div>
+      <div class="chips" id="pAreas">${custom ? `<button aria-pressed="true">📍 ${esc(q.place.name === t('yourLocation') ? t('myPlace') : q.place.name)}</button>` : ''}${ski ? SKI_AREAS.map((a, i) => chip('i', i, q.place?.name === a[0], a[0])).join('') : ''}<button id="pHere">◎ ${t('useLocation')}</button></div>
       <input type="text" id="pPlace" placeholder="${t('planPh')}" aria-label="${t('planPh')}" autocomplete="off"><div id="pSug"></div>
       ${ski && q.starts?.length ? `<b>${t('planStartWhere')}</b><div class="chips" id="pStart">${q.starts.map((s) => `<button data-st="${esc(s.id)}" aria-pressed="${s.id === q.start}" ${s.shut ? 'disabled' : ''}>${esc(s.town || s.name)}${s.town && s.sub ? ` <span class="small mut">${esc(s.name)}</span>` : ''}${s.d > 3500 && custom ? ` <span class="small mut">${fmtDist(s.d)}</span>` : ''}${s.shut ? ` <span class="small">· ${t('planShut')}</span>` : ''}</button>`).join('')}</div>${far > 3500 && custom ? `<p class="hint">${t('planFar', { d: fmtDist(far) })}</p>` : ''}` : ''}</div>
     <div class="q"><b>${t('planLevel')}</b><div class="chips" id="pLvl">${[1, 2, 3, 4].map((l) => chip('l', l, q.level === l, t('level' + l))).join('')}</div>${!ski ? '' : `${q.two ? '' : `<span class="hint">${t('planLevelHint')}</span>`}<div class="chips"><button id="pTwo" aria-pressed="${q.two}">👨‍👩‍👧 ${t('famBtn')}</button></div>`}</div>

@@ -135,4 +135,6 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 
 `node tests/pruefung.cjs` prüft Fälle aus der großen Prüfrunde: jedes Skigebiet für jedes Können, geteilte Links, Datenschutz, Ausfall des GPS.
 
+`node tests/zurueck.cjs` prüft die Zurück-Taste, den Hinweis bei fehlender Hangneigung, beschädigte Daten und den Fragebogen.
+
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
