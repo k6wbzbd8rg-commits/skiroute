@@ -237,8 +237,9 @@ function walkRoute(q, r) {
 const fullH = (r, a) => expectedH(r, a) + (r.loop ? 0 : a === 'skitour' ? 0.25 + r.gain / 1400 : r.gain / 600);
 async function makeMatch(q) {
   const c = q.place.c; await placesReady; await loadBox(c[0] - 0.3, c[1] - 0.2, c[0] + 0.3, c[1] + 0.2);
-  const list = [...ROUTES.values()].filter((r) => AREAS[q.area].kinds.includes(r.kind) && r.grade <= q.level && r.len > 1000).map((r) => ({ r, d: hav(c, r.ll[0]), h: fullH(r, q.area) })).filter((x) => x.d < 20000 && Math.abs(x.h - q.hours) < Math.max(0.75, q.hours * 0.3));
+  let list = [...ROUTES.values()].filter((r) => AREAS[q.area].kinds.includes(r.kind) && canSuggest(r) && r.grade <= q.level && r.len > 1000).map((r) => ({ r, d: hav(c, r.ll[0]), h: fullH(r, q.area) })).filter((x) => x.d < 20000 && Math.abs(x.h - q.hours) < Math.max(0.75, q.hours * 0.3));
   list.sort((a, b) => Math.abs(a.h - q.hours) * 2 + a.d / 6000 - (a.r.name ? 0.5 : 0) - Math.abs(b.h - q.hours) * 2 - b.d / 6000 + (b.r.name ? 0.5 : 0));
+  list = onePerGroup(list);
   if (!list.length) return null;
   const x = list[(q.seed - 1) % Math.min(8, list.length)];
   return { ...x.r, plan: 'match', area: q.area, place: q.place, fullH: x.h, off: x.d };
