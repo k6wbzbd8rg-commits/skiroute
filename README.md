@@ -34,7 +34,11 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 
 Mehrere Vorlieben lassen sich kombinieren. Gestartet wird nur an Talstationen: Für die großen Gebiete stehen sie mit Ort in `SKI_AREAS`, sonst gilt jede Talstation, die man nicht mit einem tieferen Lift erreicht.
 
-**Was ist offen?** `status.js` holt die Meldungen von [LiftRadar](https://liftradar.eu/api) (kostenlos, CC BY 4.0, etwa drei Aktualisierungen am Tag, keine amtliche Auskunft) und ordnet sie über Pistennummer, Schwierigkeit und Name den Kartendaten zu. Geschlossenes kommt nicht in die Route. Was keine Meldung hat, wird gemieden und mit „?“ gekennzeichnet, schwarze Pisten und Freeride ohne Meldung sind ausgeschlossen. Gibt es für ein Gebiet keine Meldung oder ist sie älter als 30 Stunden, sagt die App das deutlich. Vor einer kommerziellen Nutzung sind die Bedingungen der ursprünglichen Quellen zu klären.
+**Was ist offen?** `status.js` holt die Meldungen von [LiftRadar](https://liftradar.eu/api) (kostenlos, CC BY 4.0, gelesen gegen 8:20, 9:40 und 13:40 Uhr, keine amtliche Auskunft; viele Einträge stammen dort von intermaps) und ordnet sie über Pistennummer, Schwierigkeit und Name den Kartendaten zu. Geschlossenes kommt nicht in die Route. Was keine Meldung hat, wird gemieden und mit „?“ gekennzeichnet, schwarze Pisten und Freeride ohne Meldung sind ausgeschlossen. Ab 10 Uhr zählen nur Meldungen von heute.
+
+`open.js` zeigt denselben Stand auf der Karte (kräftig = offen gemeldet, blass = keine Meldung, grau gestrichelt = geschlossen), in der Liste und bei jeder Piste. Dazu kommt eine Übersicht fürs Skigebiet: Zahl der offenen Pisten und Lifte, was seit dem letzten Besuchstag auf- oder zugegangen ist (`sr.open` auf dem Gerät), und ein Hinweis bei geschlossenen Pisten ab 20 cm Neuschnee oder Lawinenstufe 4. Einen Grund für Sperrungen meldet die Quelle nicht, deshalb steht dort nur „kann“. Geprüft wird beim Öffnen und stündlich, solange die App offen ist. Kleine Gebiete melden oft nur Summen, dann bleibt jede einzelne Piste „unbekannt“. Pisten ohne Nummer und Namen in OpenStreetMap (viele in Mayrhofen, Saalbach und Serfaus) lassen sich nicht zuordnen; die geschlossenen stehen deshalb zusätzlich als Liste in der Übersicht.
+
+**Vor dem ersten Verkauf klären:** LiftRadar bittet bei kommerzieller Nutzung um Kontakt und verweist auf die Rechte der ursprünglichen Quellen. intermaps behält sich alle Rechte vor, und [robots.txt](https://winter.intermaps.com/robots.txt) untersagt Programmen den Zugriff auf die Karten der Gebiete (Stand 25.12.2026). Die Karten von intermaps werden deshalb nicht direkt ausgelesen.
 
 **Tipps** (`TIPS` in `plan-ui.js`) sind einzeln geprüft: [Gipfelalm Hohe Salve](https://www.skiwelt.at/gipfelalm-hohe-salve), [Kummereralm](https://www.skiwelt.at/en/info/kummereralm-scheffau), ice Q, Pardorama, Hochkitzbühel, Schneekarhütte, Rifugio Comici. Saisonzeiten bitte jedes Jahr erneuern.
 
@@ -99,6 +103,8 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 `node tests/track.cjs` prüft Pausen und Tempo mit nachgestellten Skitagen.
 
 `node tests/lawine.cjs` prüft Lawinenstufen, Ausfälle des Berichts und Meldungen.
+
+`node tests/offen.cjs` prüft offene, geschlossene und unbekannte Pisten, alte Meldungen und den Neuschnee-Hinweis.
 
 `node tests/sperren.cjs` prüft Klammen, Öffnungszeiten, Schweizer Sperren, Schnee und Umwege.
 

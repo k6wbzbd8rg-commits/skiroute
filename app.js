@@ -244,12 +244,14 @@ function addLayers() {
   map.addLayer({ id: 'hill', type: 'hillshade', source: 'dem2', paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#3b3b4f', 'hillshade-highlight-color': '#ffffff' } }, below);
   map.addLayer({ id: 'slope', type: 'raster', source: 'slope', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.55 } }, below);
   map.addSource('lifts', { type: 'geojson', data: fc([]) });
-  map.addLayer({ id: 'lifts', type: 'line', source: 'lifts', paint: { 'line-color': '#111', 'line-width': 2, 'line-dasharray': [3, 2] } });
+  map.addLayer({ id: 'lifts', type: 'line', source: 'lifts', paint: { 'line-color': '#111', 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': ['match', ['get', 'st'], ['closed', 'unknown'], 0.35, 1] } });
   map.addSource('paths', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'paths', type: 'line', source: 'paths', paint: { 'line-color': '#7c4a1e', 'line-width': 1.6, 'line-dasharray': [3, 2] } });
   map.addSource('routes', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'routes-case', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 14, 7], 'line-opacity': ['case', ['get', 'dim'], 0.35, 0.9] } });
   map.addLayer({ id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.6, 14, 4], 'line-opacity': ['case', ['get', 'dim'], 0.35, 1] } });
+  map.addLayer({ id: 'routes-shut-bg', type: 'line', source: 'routes', filter: ['==', ['get', 'st'], 'closed'], paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.4, 14, 5.5] } }); // geschlossen: grau gestrichelt statt Pistenfarbe
+  map.addLayer({ id: 'routes-shut', type: 'line', source: 'routes', filter: ['==', ['get', 'st'], 'closed'], paint: { 'line-color': '#6b7280', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.4, 14, 3], 'line-dasharray': [1.5, 1.5] } });
   map.addLayer({ id: 'routes-hit', type: 'line', source: 'routes', paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 16 } });
   map.addSource('sel', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'sel-case', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } });
@@ -308,16 +310,17 @@ async function refreshRoutes() {
   for (const r of ROUTES.values()) {
     if (!A.kinds.includes(r.kind) || r.b[2] < w || r.b[0] > e || r.b[3] < s || r.b[1] > n) continue;
     const fit = fitOf(r);
-    const dim = showAll ? false : fit === 'hard';
-    feats.push(lineF(r.ll, { id: r.id, col: area === 'ski' ? PISTE_COL[r.grade] : (fit === 'hard' ? '#6b7280' : GRADE_COL[r.grade]), dim }));
-    for (const x of r.extra) feats.push(lineF(x, { id: r.id, col: (area === 'ski' ? PISTE_COL : GRADE_COL)[r.grade], dim }));
+    const st = area === 'ski' ? openSt('run', r.id) : null; // null: für diese Gegend gibt es keine Meldungen
+    const dim = st ? st === 'unknown' : showAll ? false : fit === 'hard';
+    feats.push(lineF(r.ll, { id: r.id, col: area === 'ski' ? PISTE_COL[r.grade] : (fit === 'hard' ? '#6b7280' : GRADE_COL[r.grade]), dim, st }));
+    for (const x of r.extra) feats.push(lineF(x, { id: r.id, col: (area === 'ski' ? PISTE_COL : GRADE_COL)[r.grade], dim, st }));
     list.push(r);
   }
   map.getSource('routes').setData(fc(feats));
   const lifts = [];
-  if (A.lifts && z >= 10.5) for (const l of LIFTS.values()) if (!(l.b[2] < w || l.b[0] > e || l.b[3] < s || l.b[1] > n)) lifts.push(lineF(l.ll));
+  if (A.lifts && z >= 10.5) for (const l of LIFTS.values()) if (!(l.b[2] < w || l.b[0] > e || l.b[3] < s || l.b[1] > n)) lifts.push(lineF(l.ll, { st: openSt('lift', l.id) }));
   map.getSource('lifts').setData(fc(lifts));
-  lastList = list; drawShut(); if (isWalk()) loadWaysIndex();
+  lastList = list; openWatch(); drawShut(); if (isWalk()) loadWaysIndex();
   if (mode === 'map' && !selected) renderSheet();
 }
 
@@ -392,17 +395,19 @@ function renderSheet() {
   let list = lastList.map((r) => ({ r, d: nearestOnLine(c, r.ll).d, f: fitOf(r) }));
   if (focus) list = list.filter((x) => x.d < 15000);
   const order = { fit: 0, up: 1, hard: 2 };
-  list.sort((a, b) => order[a.f] - order[b.f] || (b.r.name ? 1 : 0) - (a.r.name ? 1 : 0) || a.d - b.d);
+  const shut = (x) => (area === 'ski' && openSt('run', x.r.id) === 'closed' ? 1 : 0);
+  list.sort((a, b) => shut(a) - shut(b) || order[a.f] - order[b.f] || (b.r.name ? 1 : 0) - (a.r.name ? 1 : 0) || a.d - b.d);
   const nFit = list.filter((x) => x.f !== 'hard').length;
   const shown = (showAll ? list : list.filter((x) => x.f !== 'hard')).slice(0, 80);
   const head = focus ? t('toursAround', { n: fmtN(list.length), p: esc(focus.name) }) : t('toursHere', { n: fmtN(list.length) });
   body.innerHTML = `<div class="stack">
     <div class="row between"><h2>${head}</h2></div>
+    ${openForList()}
     ${lawForList(c)}
     ${planTeaser()}
     <p class="hint">${t('forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
-    <div class="list">${shown.map(({ r, d }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${shutTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
+    <div class="list">${shown.map(({ r, d }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
     <p class="hint">${t('dataNote')}</p></div>`;
   bindTeaser();
   body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
@@ -437,6 +442,7 @@ function renderDetail() {
       <div class="stat"><b>${r.steep}°</b><span>${t('steepest')}</span></div>
       <div class="stat"><b>${r.loop ? t('loop') : t('oneWay')}</b><span>${t('type')}</span></div>
     </div>
+    ${openForRoute(r)}
     ${shutForRoute(r)}
     ${lawForRoute(r)}
     ${r.from || r.to ? `<p class="mut">${esc(r.from || '?')} → ${esc(r.to || '?')}</p>` : ''}
@@ -1031,6 +1037,7 @@ function setLang(l) {
 setLang(lang);
 initMap();
 initSafety();
+initOpen();
 placesReady.then(() => refreshRoutes());
 
 if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); }
