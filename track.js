@@ -140,7 +140,13 @@ const Track = (() => {
     };
     for (const r of ride) { if (r.i > from) between(r.i, false); out.push({ dir: r.dir, i: r.i, j: r.j, ride: true }); from = r.j; }
     if (from < pts.length - 1) between(pts.length - 1, true);
-    return out;
+    const near = (a, b) => pts[b].t - pts[a].t < 60000, small = (p) => !p.ride && p.dir > 0 && pts[p.j].a - pts[p.i].a < 60 && dist(pts[p.i].c, pts[p.j].c) < 200;
+    return out.filter((p, k) => { // letztes Stück bis zur Station, wenn die Linie auf der Karte kürzer ist: gehört zur Liftfahrt
+      if (!small(p)) return true; const a = out[k - 1], b = out[k + 1];
+      if (a?.ride && a.dir > 0 && near(a.j, p.i)) { a.j = p.j; return false; }
+      if (b?.ride && b.dir > 0 && near(p.j, b.i)) { b.i = p.i; return false; }
+      return true;
+    });
   }
   /* Strecke ohne Wackeln: ein Punkt zählt erst, wenn er min Meter weiter liegt. Pausen zählen nicht. */
   function length(pts, pauses, min) {

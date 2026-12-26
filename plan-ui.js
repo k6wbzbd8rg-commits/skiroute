@@ -158,11 +158,11 @@ async function runPlan(old = null) { // old: bisherige Route, wenn eine andere g
   const q = planQ, no = ++planNo; openDialog(`<h2>✨ ${t('planBusy')}</h2><div class="bar"><i style="width:60%"></i></div><button class="btn alt wide" id="dCancel">${t('cancel')}</button>`);
   $('dCancel').onclick = () => { planNo++; if (old) closeDialog(); else drawPlanDialog(); };
   await new Promise((r) => setTimeout(r, 40)); // erst anzeigen, dann rechnen
-  let rt = null, msg = 'planNone', same = false; const first = q.start;
+  let rt = null, msg = 'planNone', same = false, first = q.start;
   try {
     const m = planMode();
     if (m === 'ski') {
-      if (!q.starts?.length) await findStarts();
+      if (!q.starts?.length) await findStarts(); first = q.start;
       if (!q.start) msg = 'planNoSki';
       else for (let k = 0; k < 4; k++) { rt = await makeSki(q); same = !!old && !!rt && !rt.none && planSig(rt) === planSig(old); if (!same || k === 3 || no !== planNo) break; q.seed++; }
     } else if (m === 'walk') { rt = await makeWalk(q); same = !!old && !!rt && !rt.none && planSig(rt) === planSig(old); }

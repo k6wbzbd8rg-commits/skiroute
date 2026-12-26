@@ -20,6 +20,8 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 - **Links:** Gehört die Sportart eines geteilten Links zur anderen App, leitet `openLink` dorthin weiter. Links von vor der Teilung funktionieren so weiter.
 - **Speicher:** Touren, Profil, Freunde und Meldungen sind gemeinsam. Laufende Aufnahme, letzte Route und Kartenebenen hat jede App für sich (`appKey`). Vom iPhone-Home-Bildschirm gestartete Web-Apps haben jeweils einen eigenen Speicher.
 
+- **Neue Tourendaten:** `data/cells.json` ist ein kleiner Auszug aus `data/places.json` (`cell`, `chunks`), damit Karte und Liste vor den Ortsnamen da sind. Kommen Kacheln dazu, beide unter neuem Namen anlegen.
+
 ## Tag- und Nachtmodus
 
 `theme.js` setzt `data-theme` auf `light` oder `dark`: Voreinstellung ist die des Geräts, umschalten lässt es sich im Profil (`sr.theme`, für beide Apps). Die Grundfarben in `style.css` sind der Nachtmodus, der Tagmodus steht gesammelt darunter. Neue Bausteine nehmen am besten die Variablen (`--panel2`, `--ink`, `--mut` …), dann passen sie in beiden Modi. `tests/theme.cjs` prüft das Umschalten und den Kontrast.
@@ -46,6 +48,8 @@ Mehrere Vorlieben lassen sich kombinieren. Gestartet wird nur an Talstationen: F
 
 Fahren zwei Gruppen mit unterschiedlichem Können, sucht `planGroups` für jede eine Runde, die sich zur ähnlichen Zeit an einer Hütte oder Bergstation treffen (höchstens 30 min Wartezeit).
 
+**Zu wenig passende Pisten:** Der Planer sucht erst nur im gewählten Können, dann mit Fußwegen bis 450 m zwischen Pisten und Liften (Schritt `walk`). Schwereres kommt nur dazu, wenn sonst weniger als eineinhalb Stunden zusammenkämen, und steht dann als Warnung oben. Eine Hüttenpause plant er ab 2 Stunden.
+
 ## Teilen, Freunde und Rangliste
 
 `share.js` kommt ohne Server aus. Alles steckt im Link hinter `#s=`:
@@ -66,6 +70,8 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 - **Tempo:** vom Handy gemessen, sonst aus den Abständen. Einzelne GPS-Sprünge ergeben kein Höchsttempo.
 
 `replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve. Dort lässt sich eine Aufnahme auch kürzen, wenn das Stoppen vergessen wurde.
+
+**Lifte:** Fahrten an bekannten Liften erkennt `track.js` von Station zu Station (`rides`), mit gleichmäßiger Höhe dazwischen. So zählen auch Talfahrten und Übungslifte richtig. Bleibt das GPS 25 Sekunden aus, meldet die App das groß und mit Ton.
 
 ## Lawinenlage und Meldungen
 
@@ -126,5 +132,7 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 `node tests/sperren.cjs` prüft Klammen, Öffnungszeiten, Schweizer Sperren, Schnee und Umwege.
 
 `node tests/touren.cjs` prüft Daten und Anzeige der Skitouren-Aufstiege.
+
+`node tests/pruefung.cjs` prüft Fälle aus der großen Prüfrunde: jedes Skigebiet für jedes Können, geteilte Links, Datenschutz, Ausfall des GPS.
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
