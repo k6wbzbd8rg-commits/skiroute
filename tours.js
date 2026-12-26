@@ -37,7 +37,7 @@ function wayText(r) {
   if (!r.piste) return t('viaOpen');
   return t('viaPiste', { c: t('pc' + mainColor(r)) }) + (r.refs.length ? ` (${r.refs.slice(0, 4).join(', ')})` : '');
 }
-const groupOf = (r) => [...ROUTES.values()].filter((x) => x.grp === r.grp).sort((a, b) => a.len - b.len);
+const groupOf = (r) => [...ROUTES.values()].filter((x) => x.grp === r.grp).sort((a, b) => a.hand - b.hand || a.len - b.len);
 /* Liste: je Gruppe nur der passendste Weg */
 function onePerGroup(list) {
   const seen = new Map(), out = [];
@@ -61,7 +61,7 @@ function tourInfo(r) {
   const ways = g.length < 2 ? '' : `<h3>${t('otherWays', { n: g.length })}</h3><div class="list">${g.map((x) => `<button class="ritem" data-way="${x.id}" aria-pressed="${x === r}">${gradeBadge(x)}<span class="txt"><b>${esc(wayText(x))}</b><span class="meta">${fmtDist(x.len)} · ↑ ${fmtN(x.gain)} m · ${fmtDur(expectedH(x) * 3600000)}</span></span></button>`).join('')}</div>`;
   const rule = r.piste ? `<div class="law ${r.cc === 'IT' ? 'stop' : 'warn'}"><b>${t('ruleHead')}</b><span>${t(['AT', 'DE', 'CH', 'IT', 'FR'].includes(r.cc) ? 'rule_' + r.cc : 'rule_x')}</span><span>${t('ruleAll')}</span></div>` : '';
   const hand = r.hand ? `<div class="law stop"><b>${t('handHead')}</b><span>${t('handText')}</span></div>` : '';
-  return `<p class="mut">${esc(wayText(r))}</p>${hand}${rule}${ways}`;
+  return `<p class="mut">${esc(wayText(r))}</p>${ways}${hand}${rule}`;
 }
 function bindTourInfo(body) { body.querySelectorAll('[data-way]').forEach((b) => (b.onclick = () => openRoute(b.dataset.way))); }
 const sourceLink = (r) => (isBuilt(r) ? t('builtFrom') : `<a href="https://www.openstreetmap.org/${r.id[0] === 'r' ? 'relation' : 'way'}/${r.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a>`);
