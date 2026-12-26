@@ -46,16 +46,16 @@ function showLeg(k) {
     cur.geometry.coordinates.push(P[i].c);
   }
   map.getSource('speed').setData(fc(lines));
-  const st = R.steps, sub = l.k === 'all' ? fmtDate(R.x.date) : [l.n && l.n.join(', '), fmtMin(l.ms), `Ø ${fmtN(l.m / Math.max(1, l.ms) * 3600, 1)} km/h`].filter(Boolean).join(' · ');
+  const st = R.steps, sub = l.k === 'all' ? fmtDate(R.x.date) : [l.n && l.n.join(', '), fmtMin(l.ms), `Ø ${fmtN(l.m / Math.max(1, l.ms) * 3600, 1)} ${t('speedKmh')}`].filter(Boolean).join(' · ');
   $('sheetBody').innerHTML = `<div class="stack replay">
     <div class="row between"><button class="btn alt" id="rpPrev" aria-label="${t('prevPart')}" ${k ? '' : 'disabled'}>‹</button>
       <div class="rphead"><b>${legName(l)}</b><span class="small mut">${esc(sub)}</span></div>
       <button class="btn alt" id="rpNext" aria-label="${t('nextPart')}" ${k < R.legs.length - 1 ? '' : 'disabled'}>›</button></div>
-    <div class="row between"><div class="rpnow"><b id="rpV"></b> km/h</div><span class="small mut" id="rpAt"></span></div>
+    <div class="row between"><div class="rpnow"><b id="rpV"></b> ${t('speedKmh')}</div><span class="small mut" id="rpAt"></span></div>
     <div id="rpChart"></div>
     <input type="range" id="rpPos" min="0" max="${Math.max(1, Math.round(d.at(-1)))}" step="1" aria-label="${t('speedAt')}">
-    <div class="leg2">${SPEED_COL.map((c, i) => `<span><i style="background:${c}"></i>${i === 0 ? '< ' + st[0] : i === st.length ? '≥ ' + st.at(-1) : st[i - 1] + '–' + st[i]}</span>`).join('')}<span>km/h</span></div>
-    <button class="btn alt wide" id="rpPeak">${t('fastestPoint')} · ${fmtN(kmh[peak], 1)} km/h</button>
+    <div class="leg2">${SPEED_COL.map((c, i) => `<span><i style="background:${c}"></i>${i === 0 ? '< ' + st[0] : i === st.length ? '≥ ' + st.at(-1) : st[i - 1] + '–' + st[i]}</span>`).join('')}<span>${t('speedKmh')}</span></div>
+    <button class="btn alt wide" id="rpPeak">${t('fastestPoint')} · ${fmtN(kmh[peak], 1)} ${t('speedKmh')}</button>
     <p class="hint">${t('replayHint')}</p>
     ${k ? '' : `<div class="stack trim"><b>✂ ${t('trimTitle')}</b><p class="hint">${t('trimHint')}</p>
       <div class="row"><button class="btn alt" id="rpCutA" style="flex:1">${t('trimBefore')}</button><button class="btn alt" id="rpCutB" style="flex:1">${t('trimAfter')}</button></div></div>`}
@@ -77,7 +77,7 @@ function showLeg(k) {
     $('rpV').textContent = fmtN(kmh[i], 1); $('rpPos').value = Math.round(d[i]);
     $('rpAt').textContent = [fmtClock(p.t), p.a !== null ? fmtN(p.a) + ' m' : '', fmtDist(d[i])].filter(Boolean).join(' · ');
     $('rpX').setAttribute('x1', X(d[i])); $('rpX').setAttribute('x2', X(d[i])); $('rpDot').setAttribute('cx', X(d[i])); $('rpDot').setAttribute('cy', Y(kmh[i]));
-    R.pin.getElement().textContent = fmtN(kmh[i], 1) + ' km/h'; R.pin.setLngLat(p.c).addTo(map);
+    R.pin.getElement().textContent = fmtN(kmh[i], 1) + ' ' + t('speedKmh'); R.pin.setLngLat(p.c).addTo(map);
   };
   const near = (m) => { let a = 0, b = d.length - 1; while (b - a > 1) { const c = (a + b) >> 1; if (d[c] <= m) a = c; else b = c; } return m - d[a] < d[b] - m ? a : b; };
   R.tap = (c) => { let best = 0, bd = Infinity; P.forEach((p, i) => { const q = hav(p.c, c); if (q < bd) { bd = q; best = i; } }); at(best); };

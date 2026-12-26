@@ -14,7 +14,8 @@ const boxOf = (lines) => { let a = 180, b = 90, c = -180, d = -90; for (const l 
 const boxHit = (a, b, m = 0) => a[2] + m > b[0] && a[0] - m < b[2] && a[3] + m > b[1] && a[1] - m < b[3];
 function initShut() { for (const g of GORGES) { const lines = g.p.map(decLine); SHUT.set('g:' + g.id, { ...g, k: 'gorge', lines, b: boxOf(lines) }); } }
 function loadWays(key) {
-  return (WAYS[key] ||= loadChunk(key).then(() => getJSON(`data/w1_${key}.json`)).then((d) => {
+  return (WAYS[key] ||= Promise.all([loadChunk(key), getJSON(`data/w1_${key}.json`)]).then(([ok, d]) => {
+    if (!ok || d === undefined) { delete WAYS[key]; MISSING.add(key); return undefined; } // Netzfehler: beim nächsten Mal neu versuchen
     if (!d) return false; // nicht jede Kachel hat zusätzliche Wege
     decodeChunk({ r: d.r });
     for (const [id, s] of Object.entries(d.g || {})) { const r = ROUTES.get(id); if (r && !r.sac) { r.sac = SAC_NAMES[s]; analyse(r); } }
@@ -25,8 +26,8 @@ function loadWays(key) {
   }));
 }
 let waysIndex = null;
-function loadWaysIndex() { // Namen der zusätzlichen Wege für die Suche
-  return (waysIndex ||= Promise.all([placesReady, getJSON('data/w1_index.json')]).then(([, d]) => { if (d && PLACES) for (const [n, lon, lat, id, key] of d.r) PLACES.routes.push([n, 'w', lon, lat, id, 'w1_' + key]); }));
+function loadWaysIndex() { startPlaces(); // Namen der zusätzlichen Wege für die Suche
+  return (waysIndex ||= Promise.all([placesReady, getJSON('data/w1_index.json')]).then(([, d]) => { if (!d || !PLACES) { waysIndex = null; return; } for (const [n, lon, lat, id, key] of d.r) PLACES.routes.push([n, 'w', lon, lat, id, 'w1_' + key]); }));
 }
 
 /* ---------- Schweiz: amtliche Sperren, jeden Tag aktualisiert ---------- */
@@ -48,8 +49,8 @@ async function loadCH(b) {
   if (ok) for (const [k, c] of SHUT) if (k.startsWith('c:') && boxHit(c.b, q)) SHUT.delete(k); // aufgehobene Sperren verschwinden
   for (const f of ok ? got : []) {
     const p = f.properties || {}, g = f.geometry, lines = g?.type === 'LineString' ? [g.coordinates] : g?.type === 'MultiLineString' ? g.coordinates : []; if (!lines.length) continue;
-    const say = (k) => p[k + '_' + lg] || p[k + '_de'] || '', d = [...String(p.duration_de || '').matchAll(/(\d\d)\.(\d\d)\.(\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`), link = [p.url1_link_de, p.file_de].find((u) => /^https:\/\//.test(u || ''));
-    SHUT.set('c:' + (f.featureId ?? f.id), { k: 'ch', n: say('title'), x: [say('reason'), say('duration')].filter(Boolean).join(' · '), w: say('abstract'), detour: p.sperrungen_type === 'detour', d: d.length === 2 ? d : d.length === 1 && /^\d/.test(p.duration_de) ? [d[0], '9999'] : null, src: link || 'https://schweizmobil.ch/' + (lg === 'en' ? 'en/closures-detours' : ''), lines, b: boxOf(lines) });
+    const say = (k) => p[k + '_' + lg] || p[k + '_de'] || '', d = [...String(p.duration_de || '').matchAll(/(\d{1,2})\.(\d{1,2})\.(\d{4})/g)].map((m) => `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`), till = /^\s*bis\b/i.test(p.duration_de || ''), from = /^\s*(ab|seit|\d)/i.test(p.duration_de || ''), link = [p.url1_link_de, p.file_de].find((u) => /^https:\/\//.test(u || ''));
+    SHUT.set('c:' + (f.featureId ?? f.id), { k: 'ch', n: say('title'), x: [say('reason'), say('duration')].filter(Boolean).join(' · '), w: say('abstract'), detour: p.sperrungen_type === 'detour', d: d.length === 2 ? d : d.length !== 1 ? null : till ? ['0000', d[0]] : from ? [d[0], '9999'] : null, src: link || 'https://schweizmobil.ch/' + (lg === 'en' ? 'en/closures-detours' : ''), lines, b: boxOf(lines) });
   }
   chAsked.set(key, { at: Date.now(), ok }); return ok;
 }
@@ -72,10 +73,11 @@ const fmtIso = (s) => fmtDate(Date.parse(s + 'T12:00:00'));
 /* Zustand einer Sperre zu einem Zeitpunkt: null = keine Einschränkung bekannt, sonst {lv: stop|warn, why, open} (open: Minute, ab der es ginge) */
 function shutState(c, when) {
   const day = localIso(when).slice(0, 10), md = mdOf(when), m = minOf(when), stop = (why, o) => ({ lv: 'stop', why, ...o }), warn = (why) => ({ lv: 'warn', why });
-  const hours = (a, z) => (m < a || m > z - (z - a > 120 ? SHUT_BUFFER : 0) ? stop(t('shutHours', { a: clockMin(a), b: clockMin(z), t: clockMin(m) }), { open: m < a ? a : null, hours: true }) : null);
+  const hours = (a, z) => (m < a || m > z - (z - a > 120 ? SHUT_BUFFER : 0) ? stop(t('shutHours', { a: clockMin(a), b: clockMin(z), t: clockMin(m) }) + (m <= z && m > a ? ' ' + t('shutLast', { n: SHUT_BUFFER }) : ''), { open: m < a ? a : null, hours: true }) : null);
   if (c.k === 'ch') return c.d && (day < c.d[0] || day > c.d[1]) ? null : c.detour ? warn(t('shutDetoured')) : stop(t('shutOfficial'));
   if (c.d) { if (day >= c.d[0] && day <= c.d[1]) return stop(t('shutUntil', { d: fmtIso(c.d[1]) })); if (c.k === 'no') return null; }
   if (c.k === 'gorge') {
+    if (c.hol?.[md]) return hours(...c.hol[md]);
     const s = (c.s || []).find(([a, z]) => between(md, a, z)); if (s) return stop(t('shutSeason', { a: fmtMd(s[0]), b: fmtMd(s[1]) }));
     if (md === 1224 || md === 1231) return m > 13 * 60 ? stop(t('shutHoliday')) : hours((c.h || []).find(([a, z]) => between(md, a, z))?.[2] ?? 0, 14 * 60);
     const h = (c.h || []).find(([a, z]) => between(md, a, z)); return h ? hours(h[2], h[3]) : null;
@@ -170,12 +172,14 @@ function snowState(r, start = tripStart()) {
   if (v === null || !Number.isFinite(v)) return cold ? { lv: 'warn', text: t(d ? 'snowFar' : 'snowNone', { a: fmtN(h.a) }) } : null;
   const cm = Math.round(v * 100), day = localIso(start).slice(0, 10), j = d.day.indexOf(day), fresh = Math.round(d.fall.slice(Math.max(0, j - 3), j + 1).reduce((a, b) => a + (b || 0), 0));
   if (cm < 5 && fresh < 5) return cold ? { lv: 'info', cm, text: t('snowLittle', { a: fmtN(h.a) }) } : null;
-  const stop = cm >= 40 || (cm >= 15 && (r.steep >= 25 || r.grade >= 3)), text = t('snowDepth', { a: fmtN(h.a), n: cm < 20 ? cm : Math.round(cm / 10) * 10 }) + (fresh >= 5 ? ' ' + t('snowFresh', { n: fresh }) : '');
+  const stop = cm >= 35 || (cm >= 15 && (r.steep >= 25 || r.grade >= 3)), text = cm < 5 ? t('snowNew', { a: fmtN(h.a), n: fresh }) : t('snowDepth', { a: fmtN(h.a), n: cm < 20 ? cm : Math.round(cm / 10) * 10 }) + (fresh >= 5 ? ' ' + t('snowFresh', { n: fresh }) : '');
   return { lv: stop ? 'stop' : 'warn', cm, fresh, text: text + ' ' + t(stop ? 'snowStop' : 'snowWarn') };
 }
 
 /* ---------- Anzeige ---------- */
-let shutBusy = null, shutMissing = false;
+let shutMissing = false;
+const LIT = [[8, 16], [7, 17], [6, 18], [6, 20], [5, 21], [5, 21], [5, 21], [6, 20], [7, 19], [7, 18], [7, 16], [8, 16]]; // hell von bis je Monat, grob
+function inDark(r, start) { const [a, b] = LIT[start.getMonth()], end = new Date(+start + expectedH(r) * (r.loop || r.plan ? 1 : 2) * 3600000); return start.getHours() < a || end.getHours() >= b || end.getDate() !== start.getDate(); }
 const shutSrc = (c) => (c.src === 'osm' ? `<span>${t('shutSrcOsm')}</span>` : `<a href="${esc(c.src)}" target="_blank" rel="noopener">${t('shutSrc')}</a>`);
 function shutRow(s) {
   const c = s.c, name = c.n || t('shutPart'), where = s.d0 === null ? t('shutSide') : t('shutAt', { d: fmtDist(s.d0) });
@@ -183,9 +187,9 @@ function shutRow(s) {
     ${c.k === 'ch' && c.x ? `<br><span class="small">${esc(c.x)}</span>` : ''}${c.w ? `<br><span class="small">${esc(c.w)}</span>` : ''}<br><span class="small">${shutSrc(c)}</span></li>`;
 }
 function shutHtml(r) {
-  const start = tripStart(), l = shutOn(r, start), snow = snowState(r, start), stops = l.filter((s) => s.lv === 'stop'), bad = stops.length || snow?.lv === 'stop', dark = start.getHours() < 5 || start.getHours() >= 20;
-  const way = stops.some((s) => s.d0 !== null), lv = bad ? 'stop' : l.length || snow?.lv === 'warn' ? 'warn' : 'none';
-  return `<div class="law shut ${lv}" role="${bad ? 'alert' : 'note'}"><h3>${t(stops.length ? 'shutTitleStop' : bad ? 'shutTitleSnow' : l.length || snow?.lv === 'warn' ? 'shutTitleWarn' : 'shutTitleNone')}</h3>
+  const start = tripStart(), l = shutOn(r, start), snow = snowState(r, start), stops = l.filter((s) => s.lv === 'stop'), bad = stops.length || snow?.lv === 'stop', dark = inDark(r, start);
+  const way = stops.some((s) => s.d0 !== null), lv = bad ? 'stop' : l.length || snow?.lv === 'warn' || shutMissing ? 'warn' : 'none';
+  return `<div class="law shut ${lv}" role="${bad ? 'alert' : 'note'}"><h3>${t(stops.length ? 'shutTitleStop' : bad ? 'shutTitleSnow' : lv === 'warn' ? 'shutTitleWarn' : 'shutTitleNone')}</h3>
     <label class="f">${t('shutWhen')}<input type="datetime-local" id="shutAt" value="${localIso(start)}"></label>
     ${l.length ? `<ul class="shutl">${l.slice(0, 6).map(shutRow).join('')}</ul>` : ''}${l.length > 6 ? `<p class="small">${t('shutMore', { n: l.length - 6 })}</p>` : ''}
     ${way ? `<button class="btn wide" id="shutWay">↪ ${t('shutWay')}</button>` : ''}
@@ -206,23 +210,23 @@ function shutForRoute(r) { // Platzhalter, füllt sich nach dem Laden selbst
   return `<div id="shutBox">${shutHtml(r)}</div>`;
 }
 async function shutLoad(r) {
-  const b = boxOf([r.ll]); await placesReady;
+  const b = boxOf([r.ll]); await gridReady;
   const [, ch] = await Promise.all([Promise.all(keysFor(b[0] - 0.25, b[1] - 0.25, b[2] + 0.25, b[3] + 0.25).map(loadWays)), loadCH(b), loadSnow(r)]);
-  shutMissing = !ch; drawShut();
+  shutMissing = !ch; drawShut(); return ch;
 }
 /* Fürs PDF: Zeilen und ob abgeraten wird */
 function shutPdf(r) {
   const start = tripStart(), l = shutOn(r, start), s = snowState(r, start);
-  return [l.some((x) => x.lv === 'stop') || s?.lv === 'stop', [`${t('shutWhen')}: ${fmtDate(+start)}, ${clockTime(+start)}`, ...l.slice(0, 5).map((x) => `${x.c.n || t('shutPart')}: ${x.why}`), ...(s ? [s.text] : []), t('shutUnknown')]];
+  return [l.some((x) => x.lv === 'stop') || s?.lv === 'stop', [...(shutMissing ? [t('shutChFail')] : []), `${t('shutWhen')}: ${fmtDate(+start)}, ${clockTime(+start)}`, ...l.slice(0, 5).map((x) => `${x.c.n || t('shutPart')}: ${x.why}`), ...(s ? [s.text] : []), t('shutUnknown')]];
 }
 /* Vor der Aufnahme noch einmal mit der echten Uhrzeit prüfen */
 async function shutGate(r) {
   if (!isWalk() || !r) return true;
-  await Promise.race([shutLoad(r).catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]);
-  const now = new Date(), stops = shutOn(r, now).filter((s) => s.lv === 'stop'), snow = snowState(r, now); if (!stops.length && snow?.lv !== 'stop') return true;
+  const ch = await Promise.race([shutLoad(r).catch(() => false), new Promise((ok) => setTimeout(() => ok(!inCH(boxOf([r.ll]))), 5000))]); // false: die Schweizer Sperren fehlen
+  const now = new Date(), stops = shutOn(r, now).filter((s) => s.lv === 'stop'), snow = snowState(r, now), bad = stops.length || snow?.lv === 'stop'; if (!bad && ch) return true;
   return new Promise((done) => {
-    openDialog(`<h2>${t(stops.length ? 'shutTitleStop' : 'shutTitleSnow')}</h2><div class="law shut stop">${stops.length ? `<ul class="shutl">${stops.slice(0, 5).map(shutRow).join('')}</ul>` : ''}${snow?.lv === 'stop' ? `<p>❄️ ${esc(snow.text)}</p>` : ''}</div>
-      <button class="btn wide" id="shutNo">${t('lawBack')}</button><button class="btn alt wide" id="shutGo">${t('lawGo')}</button>`);
+    openDialog(`<h2>${t(stops.length ? 'shutTitleStop' : bad ? 'shutTitleSnow' : 'shutGateMiss')}</h2><div class="law shut ${bad ? 'stop' : 'warn'}">${stops.length ? `<ul class="shutl">${stops.slice(0, 5).map(shutRow).join('')}</ul>` : ''}${snow?.lv === 'stop' ? `<p>❄️ ${esc(snow.text)}</p>` : ''}${ch ? '' : `<p>${t('shutChFail')}</p>`}</div>
+      <button class="btn wide" id="shutNo">${t('lawBack')}</button><button class="btn alt wide" id="shutGo">${t(bad ? 'lawGo' : 'shutGateGo')}</button>`);
     $('shutNo').onclick = () => { closeDialog(); done(false); }; $('shutGo').onclick = () => { closeDialog(); done(true); };
   });
 }

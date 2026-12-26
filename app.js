@@ -96,9 +96,13 @@ const decAlt = (a) => { const out = []; let v = 0; for (const d of a) { v += d; 
 const ROUTES = new Map(), LIFTS = new Map();
 let PLACES = null;
 initShut();
-let placesReady; // bei schlechtem Netz noch einmal versuchen
-function loadPlaces() { return (placesReady = getJSON('data/places.json').then((p) => { PLACES = p || null; })); }
-loadPlaces();
+/* Zuerst nur die kleine Übersicht der Kacheln (cells.json, Auszug aus places.json), damit Karte und Liste schnell da sind. Orte, Gipfel und Hütten kommen danach. */
+let GRID = null, startPlaces;
+const getPlaces = () => getJSON('data/places.json').then((p) => { PLACES = p || null; if (p) GRID = p; });
+let placesReady = new Promise((r) => { startPlaces = r; }).then(getPlaces);
+const loadPlaces = () => (placesReady = getPlaces()); // bei schlechtem Netz noch einmal versuchen
+const gridReady = getJSON('data/cells.json').then((d) => { if (d) { GRID ||= d; return; } startPlaces(); return placesReady; });
+setTimeout(() => startPlaces(), 5000);
 const CHUNKS = {}, MISSING = new Set(); // MISSING: Kacheln, die wegen schlechtem Netz fehlen
 /* Pisten und Lifte, die es laut Namen nicht mehr gibt */
 const GONE = /abandon|stillgelegt|ehemalig|dismess|aufgelassen|\((ferm[ée]e?|geschlossen)\)/i;
@@ -142,9 +146,9 @@ function loadChunk(key) {
   return CHUNKS[key];
 }
 function keysFor(w, s, e, n) {
-  if (!PLACES) return [];
-  const c = PLACES.cell, out = [];
-  for (let x = Math.floor(w / c); x <= Math.floor(e / c); x++) for (let y = Math.floor(s / c); y <= Math.floor(n / c); y++) if (PLACES.chunks[x + '_' + y]) out.push(x + '_' + y);
+  if (!GRID) return [];
+  const c = GRID.cell, out = [];
+  for (let x = Math.floor(w / c); x <= Math.floor(e / c); x++) for (let y = Math.floor(s / c); y <= Math.floor(n / c); y++) if (GRID.chunks[x + '_' + y]) out.push(x + '_' + y);
   return out;
 }
 const loadBox = (w, s, e, n) => Promise.all(keysFor(w, s, e, n).map(isWalk() ? loadWays : area === 'skitour' ? loadTours : loadChunk));
@@ -265,16 +269,20 @@ async function initMap() {
     if (r.ok) style = await r.json(); else baseOk = false;
   } catch { baseOk = false; }
   const start = store.get('sr.view', { c: [11.2, 47.05], z: 9 });
-  map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: { compact: true }, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
+  map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: false, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
   map.once('style.load', () => { // nicht auf alle Kacheln der Hintergrundkarte warten
     addLayers(); mapReady = true; applyLayers(); refreshRoutes(); if (!linkOpened) offerDraft();
     if (rec) { setSel(rec.route); drawTrack(); }
   });
   map.on('dragstart', () => { follow = false; });
-  map.on('moveend', () => { store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); });
+  map.on('moveend', (e) => { if (focus && e.originalEvent && !rec && !map.getBounds().contains(focus.c)) focus = null; // weggeschoben: die Liste gilt wieder für den Kartenausschnitt
+    store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); });
   map.on('click', (e) => { if (replay) replay.tap(e.lngLat.toArray()); });
   map.on('click', 'shut', (e) => { if (mode === 'map' && !replay) { e.preventDefault(); shutInfo(e.features[0].properties.id); } });
-  map.on('click', 'routes-hit', (e) => { if (e.defaultPrevented) return; const f = e.features[0]; if (f && mode === 'map') openRoute(f.properties.id); });
+  map.on('click', 'routes-hit', (e) => { if (e.defaultPrevented) return; if (mode !== 'map' || !e.features.length) return;
+    const p = e.lngLat.toArray(), off = (id) => { const r = ROUTES.get(id); return r ? Math.min(...[r.ll, ...r.extra].filter((l) => l.length > 1).map((l) => nearestOnLine(p, l).d)) : Infinity; };
+    openRoute([...new Set(e.features.map((f) => f.properties.id))].map((id) => [off(id), id]).sort((a, b) => a[0] - b[0])[0][1]); }); // mehrere Linien unter dem Finger: die nächste
   map.on('click', 'hz', (e) => { const h = hazards().find((x) => x.at === e.features[0].properties.at); if (h) openHazard(h); });
   map.on('mouseenter', 'routes-hit', () => (map.getCanvas().style.cursor = 'pointer'));
   map.on('mouseleave', 'routes-hit', () => (map.getCanvas().style.cursor = ''));
@@ -283,7 +291,7 @@ function firstSymbol() { return map.getStyle().layers.find((l) => l.type === 'sy
 function addLayers() {
   const below = firstSymbol();
   map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: 'Terrain: Mapzen/AWS' });
-  map.addSource('dem2', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13 });
+  map.addSource('dem2', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: 'Terrain: Mapzen/AWS' });
   map.addSource('sat', { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 18, attribution: 'Satellit © Esri, Maxar, Earthstar Geographics' });
   map.addSource('slope', { type: 'raster', tiles: ['pack://s/{z}/{x}/{y}'], tileSize: 256, minzoom: 10, maxzoom: 11, bounds: [4.95, 43.45, 17.05, 48.55] });
   map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } }, below);
@@ -293,7 +301,7 @@ function addLayers() {
   map.addLayer({ id: 'lifts', type: 'line', source: 'lifts', paint: { 'line-color': '#111', 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': ['match', ['get', 'st'], ['closed', 'unknown'], 0.35, 1] } });
   map.addSource('paths', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'paths', type: 'line', source: 'paths', paint: { 'line-color': '#7c4a1e', 'line-width': 1.6, 'line-dasharray': [3, 2] } });
-  map.addSource('routes', { type: 'geojson', data: fc([]) });
+  map.addSource('routes', { type: 'geojson', data: fc([]), attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' });
   map.addLayer({ id: 'routes-case', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 14, 7], 'line-opacity': ['case', ['get', 'dim'], 0.35, 0.9] } });
   map.addLayer({ id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.6, 14, 4], 'line-opacity': ['case', ['get', 'dim'], 0.35, 1] } });
   map.addLayer({ id: 'routes-shut-bg', type: 'line', source: 'routes', filter: ['==', ['get', 'st'], 'closed'], paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.4, 14, 5.5] } }); // geschlossen: grau gestrichelt statt Pistenfarbe
@@ -345,18 +353,20 @@ function setTerrain(on) {
 
 /* Routen im Kartenausschnitt */
 let lastList = [], focus = null; // focus = {name, c:[lon,lat]}
-let refreshNo = 0;
-addEventListener('online', () => refreshRoutes());
+let refreshNo = 0, pending = false; // pending: Touren für den Ausschnitt werden noch geladen
+addEventListener('online', async () => { startPlaces(); if (!PLACES) await loadPlaces(); refreshRoutes(); });
 async function refreshRoutes() {
   if (!mapReady) return;
-  if (!PLACES) { await loadPlaces(); if (!PLACES) { if (mode === 'map' && !selected) renderSheet(); return; } }
+  if (!GRID) { await gridReady; if (!GRID) await loadPlaces(); if (!GRID) { if (mode === 'map' && !selected) renderSheet(); return; } }
   const no = ++refreshNo;
   const z = map.getZoom(), b = map.getBounds();
   const A = AREAS[area];
-  if (z < 8 || A.soon) { map.getSource('routes').setData(fc([])); map.getSource('lifts').setData(fc([])); lastList = []; drawShut(); if (mode === 'map' && !selected) renderSheet(); return; }
+  if (z < 8 || A.soon) { startPlaces(); pending = false; map.getSource('routes').setData(fc([])); map.getSource('lifts').setData(fc([])); lastList = []; drawShut(); if (mode === 'map' && !selected) renderSheet(); return; }
+  const wait = setTimeout(() => { if (no === refreshNo) { pending = true; if (mode === 'map' && !selected) renderSheet(); } }, 500);
   await loadBox(b.getWest() - 0.1, b.getSouth() - 0.1, b.getEast() + 0.1, b.getNorth() + 0.1);
+  clearTimeout(wait); startPlaces();
   if (isWalk() && !WAYS.long) loadWays('long').then((ok) => ok !== undefined && refreshRoutes()); // Weitwanderwege
-  if (no !== refreshNo) return; // die Karte wurde inzwischen bewegt, der neuere Aufruf zählt
+  if (no !== refreshNo) return; pending = false; // die Karte wurde inzwischen bewegt, der neuere Aufruf zählt
   const w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
   const feats = [], list = [];
   for (const r of ROUTES.values()) {
@@ -409,7 +419,7 @@ function renderAreas() {
   $('areas').innerHTML = areasOf(APP).map(([k, a]) => `<button role="tab" data-a="${k}" aria-selected="${k === area}" style="--c:${a.color}"><span class="em">${a.em}</span>${t('area_' + k)}</button>`).join('') + `<button class="other" data-app="${OTHER.id}">${OTHER.em} ${OTHER.name} ↗</button>`;
 }
 /* In die andere App wechseln, auf Wunsch mit einem geteilten Link. Eine laufende Aufnahme geht vor. */
-function goOther(hash = '') { if (rec) return toast(t('recNote')); location.href = appUrl(OTHER) + hash; }
+function goOther(hash = '') { if (rec) return toast(t('otherBusy'), 6000); location.href = appUrl(OTHER) + hash; }
 $('areas').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.app) return goOther();
@@ -426,9 +436,10 @@ function setSheet(s) { sheet.dataset.s = String(s); }
   g.addEventListener('pointerup', (e) => { if (y0 === null) return; const d = e.clientY - y0; y0 = null; if (Math.abs(d) > 24) { moved = true; setSheet(Math.max(0, Math.min(2, +sheet.dataset.s + (d < 0 ? 1 : -1)))); } });
   g.addEventListener('click', () => { if (moved) { moved = false; return; } setSheet((+sheet.dataset.s + 1) % 3); });
 })();
-function sheetPad() { return innerWidth >= 900 ? { top: 130, bottom: 40, left: 440, right: 70 } : { top: 140, bottom: sheet.getBoundingClientRect().height + 20, left: 30, right: 70 }; }
+const wideLow = matchMedia('(orientation:landscape) and (max-height:500px)'); // Handy quer: Blatt links statt unten
+function sheetPad() { return wideLow.matches ? { top: 60, bottom: 20, left: 420, right: 70 } : innerWidth >= 900 ? { top: 130, bottom: 40, left: 440, right: 70 } : { top: 140, bottom: sheet.getBoundingClientRect().height + 20, left: 30, right: 70 }; }
 
-function gradeBadge(r) { if (r.noGrade || r.noAlt) return `<span class="grade gx" title="${esc(t('noGrade'))}">?</span>`; return `<span class="grade ${r.kind === 'p' ? 'p' : 'g'}${r.grade}" title="${esc(t('grade' + r.grade))}">${r.grade}</span>`; }
+function gradeBadge(r) { const say = (k) => `role="img" title="${esc(t(k))}" aria-label="${esc(t(k))}"`; if (r.noGrade || r.noAlt) return `<span class="grade gx" ${say('noGrade')}>?</span>`; return `<span class="grade ${r.kind === 'p' ? 'p' : 'g'}${r.grade}" ${say('grade' + r.grade)}>${r.grade}</span>`; }
 function fitTag(r) { if (!fitOf(r)) return `<span class="tag">${t(r.circuit ? 'withLifts' : 'noGrade')}</span>`; if (r.noGrade) return `<span class="tag up">${t('noGrade')}</span>`; const f = fitOf(r), no = lawStopped(r); return `<span class="tag ${no ? 'hard' : f}"${ROUTES.has(r.id) ? ` data-fit="${r.id}"` : ''}>${t(no ? 'lawTag' : 'fit_' + f)}</span>`; } // bei Abraten kein grünes „passt zu dir“
 const title = (r) => (r.name || '').replace(/\s*[-–]?\s*fixme/i, '') || r.ref || (r.from && r.to ? `${r.from} – ${r.to}` : t(r.kind === 'p' ? 'unnamedRun' : 'unnamed'));
 /* Strecke und Höhenmeter für Liste und Aufnahme: Pisten gehen bergab */
@@ -449,11 +460,11 @@ function renderSheet() {
   const A = AREAS[area], body = $('sheetBody');
   if (A.soon) { body.innerHTML = `<div class="stack"><h2>${A.em} ${t('area_' + area)}</h2><p class="mut">${t('climbSoon')}</p></div>`; return; }
   const z = mapReady ? map.getZoom() : 0;
-  const b = mapReady && z >= 8 ? map.getBounds() : null, gap = mapReady && (!PLACES || (b && boxMissing(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()))); // nicht alles geladen
-  const retry = gap ? `<div class="warn">${t('notLoaded')} <button class="btn alt" id="sRetry">${t('retry')}</button></div>` : '';
+  const b = mapReady && z >= 8 ? map.getBounds() : null, gap = mapReady && !pending && (!GRID || (b && boxMissing(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()))); // nicht alles geladen
+  const retry = gap ? `<div class="warn">${t('notLoaded')} <button class="btn alt" id="sRetry">${t('retry')}</button></div>` : pending ? `<p class="mut">${t('loadingArea')}</p>` : '';
   const bindRetry = () => { if ($('sRetry')) $('sRetry').onclick = () => { toast(t('shareLoading')); refreshRoutes().then(hideToast); }; };
   if (z < 8 || !lastList.length) {
-    body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2>${retry}${z < 8 ? '' : lawForList(focus ? focus.c : map.getCenter().toArray())}${gap ? '' : `<p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>`}
+    body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2>${retry}${z < 8 ? '' : lawForList(focus ? focus.c : map.getCenter().toArray())}${gap || (pending && z >= 8) || (mapReady && !GRID) ? '' : `<p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>`}
       <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${z < 8 ? '' : tourKindBar()}${planTeaser()}</div>`;
     bindTeaser(); bindTourKind(body); bindRetry();
     $('sLoc').onclick = () => locate(true); $('sSearch').onclick = () => { $('q').focus(); };
@@ -474,7 +485,7 @@ function renderSheet() {
     ${openForList()}
     ${lawForList(c)}
     ${planTeaser()}
-    <p class="hint">${t('forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
+    <p class="hint">${t(area === 'ski' ? 'forYouSki' : 'forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
     ${tourKindBar()}
     <div class="list">${shown.map(({ r, d, more, same }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${sizeOf(r)}${r.noAlt || r.circuit ? '' : ' · ' + (twoWay(r) ? t('inTotal', { t: fmtDur(totalH(r) * 3600000) }) : fmtDur(expectedH(r) * 3600000))}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${same ? ` <span class="tag">${t('moreParts', { n: same })}</span>` : ''}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
@@ -572,6 +583,7 @@ function closeSearch() { clearTimeout(qTimer); qSeq++; lastGeo = []; $('qres').h
 $('q').addEventListener('input', () => {
   const q = $('q').value.trim(); $('qClear').hidden = !q;
   closeSearch(); if (norm(q).length < 2) return;
+  startPlaces(); if (!PLACES) placesReady.then(() => { if ($('q').value.trim() === q && !$('qres').hidden) showResults(q, localResults(q), false); });
   showResults(q, localResults(q), true);
   qTimer = setTimeout(() => geocode(q), 350);
 });
@@ -654,7 +666,7 @@ function locate(fly) {
 $('bLocate').onclick = () => locate(true);
 $('b3d').onclick = () => setTerrain(!terrainOn);
 $('bLayers').onclick = () => {
-  const m = $('layerMenu'); m.hidden = !m.hidden; if (m.hidden) return;
+  const m = $('layerMenu'); m.hidden = !m.hidden; $('bLayers').setAttribute('aria-expanded', !m.hidden); if (m.hidden) return;
   m.innerHTML = `<button data-b="map" role="menuitemradio" aria-checked="${layerState.base === 'map'}">${t('lMap')}</button>
     <button data-b="sat" role="menuitemradio" aria-checked="${layerState.base === 'sat'}">${t('lSat')}</button><hr>
     <button data-t="slope" role="menuitemcheckbox" aria-checked="${layerState.slope}">${t('lSlope')} <span>${layerState.slope ? '✓' : ''}</span></button>
@@ -773,7 +785,7 @@ function gpsCheck() {
   if (!bad) { ban.hidden = true; return true; }
   ban.hidden = false; ban.className = 'banner bad'; ban.innerHTML = `${esc(t(bad))} <button class="btn alt" id="gpsAgain">${t('gpsAgain')}</button>`;
   $('gpsAgain').onclick = () => { rec.denied = false; startWatch(); rec.gpsBad = null; ban.hidden = true; toast(t('locating')); };
-  if (bad !== 'gpsRough') alarmBeep();
+  if (bad !== 'gpsRough') alarmBeep(); say(t(bad));
   return false;
 }
 function startSim() { // simulierte Bewegung entlang der Route, zum Ausprobieren zu Hause
@@ -904,13 +916,13 @@ function storedSegs(A, pts, a) {
 }
 const fmtClock = (ms) => new Date(ms).toLocaleTimeString(LOCALES[li()], { hour: '2-digit', minute: '2-digit' });
 const fmtMin = (ms) => (ms < 600000 ? `${Math.floor(Math.round(ms / 1000) / 60)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')} min` : fmtDur(ms));
-const fmtSpeed = (v) => fmtN(v * 3.6, 1) + ' km/h';
+const fmtSpeed = (v) => fmtN(v * 3.6, 1) + ' ' + t('speedKmh');
 /* Durchschnittstempo aller Abfahrten und aller Lifte, ohne Pausen */
 function legSums(segs) {
   const avg = (k) => { let m = 0, ms = 0; for (const s of segs) if (s.k === k) { m += s.m; ms += s.ms; } return ms ? fmtSpeed(m / ms * 1000) : '–'; };
   return { run: avg('run'), lift: avg('lift') };
 }
-const unit = (s) => String(s).replace(/ (km\/h|km|m|min)$/, ' <small>$1</small>'); // Einheit klein, damit die Zahl auf dem Handy Platz hat
+const unit = (s) => String(s).replace(/ (km\/[hu]|km|m|min)$/, ' <small>$1</small>'); // Einheit klein, damit die Zahl auf dem Handy Platz hat
 /* Zahlen einer gespeicherten Aufnahme: das Wichtigste zuerst, alles Weitere zum Aufklappen */
 function tourStats(x) {
   const ski = x.area === 'ski', st = (b, k, c = '') => `<div class="stat"><b class="${c}">${unit(b)}</b><span>${t(k)}</span></div>`;
@@ -960,9 +972,9 @@ function navStep(pos, acc, ts) {
   if (Math.min(n.d, side) > thr) {
     if (!rec.offSince) rec.offSince = Date.now();
     ban.hidden = false; ban.className = 'banner off'; ban.textContent = t('offRoute', { d: fmtDist(Math.min(n.d, side)) });
-    if (!rec.offWarned && Date.now() - rec.offSince > 8000) { rec.offWarned = true; alarmBeep(); }
+    if (!rec.offWarned && Date.now() - rec.offSince > 8000) { rec.offWarned = true; alarmBeep(); say(ban.textContent); }
   } else {
-    rec.offSince = null; rec.offWarned = false; ban.hidden = false; ban.className = 'banner';
+    if (rec.offWarned) setTimeout(() => say(ban.textContent)); rec.offSince = null; rec.offWarned = false; ban.hidden = false; ban.className = 'banner';
     ban.textContent = r.steps && !rec.goalT ? stepNow(r, along) : rec.goalT && !back ? t('goalReached') : back ? t('wayBack', { d: fmtDist(rec.remain) }) : t('onRoute', { d: fmtDist(rec.remain) });
   }
 }
@@ -1107,7 +1119,7 @@ function renderLog() {
     <h1>${t('tab_log')}</h1>
     <div class="card stack"><h3>${t('season')}</h3>
       <div class="stats"><div class="stat"><b>${tot.days.size}</b><span>${t('daysOut')}</span></div><div class="stat"><b class="upc">${fmtN(tot.up)} m</b><span>${t('ascent')}</span></div><div class="stat"><b>${fmtDist(tot.dist)}</b><span>${t('distance')}</span></div></div>
-      ${Object.entries(by).map(([a, s]) => `<div class="row between small"><span>${AREAS[a].em} ${t('area_' + a)} · ${s.n}×</span><span class="mut">↑ ${fmtN(s.up)} m · ${fmtDur(s.dur)}${a === 'ski' ? ' · ' + s.runs + ' ' + t('runs') + ' · ' + fmtN(s.vmax * 3.6) + ' km/h' : ''}</span></div>`).join('') || `<p class="mut">${t('noToursYet')}</p>`}
+      ${Object.entries(by).map(([a, s]) => `<div class="row between small"><span>${AREAS[a].em} ${t('area_' + a)} · ${s.n}×</span><span class="mut">↑ ${fmtN(s.up)} m · ${fmtDur(s.dur)}${a === 'ski' ? ' · ' + s.runs + ' ' + t('runs') + ' · ' + fmtN(s.vmax * 3.6) + ' ' + t('speedKmh') : ''}</span></div>`).join('') || `<p class="mut">${t('noToursYet')}</p>`}
     </div>
     ${friendsCard()}
     <div class="card stack"><h3>${t('yourLevel')}</h3>${levelCards()}</div>
@@ -1187,27 +1199,47 @@ function onboarding(step = 0) {
     $('oLang').onchange = (e) => { setLang(e.target.value); onboarding(0); };
     $('dlgBody').querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { setArea(b.dataset.a); onboarding(AREAS[area].soon ? 2 : 1); }));
   } else if (step === 1) {
-    openDialog(`<h2>${t('howGood', { a: t('area_' + area) })}</h2><p class="mut">${t('howGoodText')}</p>
-      <div class="stack">${[1, 2, 3, 4].map((l) => `<button class="btn alt wide" data-l="${l}" style="flex-direction:column;align-items:flex-start;gap:2px"><b>${t('level' + l)}</b><span class="small mut" style="font-weight:400;text-align:left">${t((area === 'trail' ? 'levelDescT' : 'levelDesc') + l)}</span></button>`).join('')}</div>`);
+    openDialog(`<div class="row" style="flex-wrap:nowrap"><button class="icon" id="oBack" aria-label="${t('backStep')}" style="color:var(--mut)">←</button><h2>${t('howGood', { a: t('area_' + area) })}</h2></div><p class="mut">${t('howGoodText')}</p>
+      <div class="stack">${[1, 2, 3, 4].map((l) => `<button class="btn alt wide" data-l="${l}" style="flex-direction:column;align-items:flex-start;gap:2px"><b>${t('level' + l)}</b><span class="small mut" style="font-weight:400;text-align:left">${t((area === 'trail' ? 'levelDescT' : area === 'ski' ? 'levelSki' : 'levelDesc') + l)}</span></button>`).join('')}</div>`);
+    $('oBack').onclick = () => onboarding(0);
     $('dlgBody').querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { profile.levels[area] = +b.dataset.l; saveProfile(); onboarding(2); }));
   } else {
-    openDialog(`<h2>${t('locationTitle')}</h2><p class="mut">${t('geoWhy')}</p>
+    openDialog(`<div class="row" style="flex-wrap:nowrap"><button class="icon" id="oBack" aria-label="${t('backStep')}" style="color:var(--mut)">←</button><h2>${t('locationTitle')}</h2></div><p class="mut">${t('geoWhy')}</p>
       <button class="btn wide" id="oGeo">${t('allowLocation')}</button><button class="btn alt wide" id="oLater">${t('later')}</button>`);
     const done = () => { profile.onboarded = true; setApp({ on: true }); closeDialog(); refreshRoutes(); renderSheet(); };
+    $('oBack').onclick = () => onboarding(AREAS[area].soon ? 0 : 1);
     $('oGeo').onclick = () => { done(); locate(true); };
     $('oLater').onclick = done;
   }
 }
 
 /* ---------- Hilfen ---------- */
-function openDialog(html) { $('dlgBody').innerHTML = html; $('dlgBody').scrollTop = 0; $('dlg').hidden = false; }
-function closeDialog() { $('dlg').hidden = true; }
+/* Solange ein Dialog offen ist, ist alles dahinter für Tastatur und Vorleser gesperrt. Danach geht es dort weiter, wo man war. */
+let dlgFrom = null;
+const behind = () => [...document.body.children].filter((e) => !['dlg', 'toast', 'live'].includes(e.id) && !e.classList.contains('alarm') && e.tagName !== 'SCRIPT');
+const FOCUSABLE = 'button,input,select,textarea,a[href]';
+function openDialog(html) {
+  const b = $('dlgBody'), was = $('dlg').hidden ? null : [...b.querySelectorAll(FOCUSABLE)].indexOf(document.activeElement), old = b.querySelector('h2')?.textContent;
+  if ($('dlg').hidden) dlgFrom = document.activeElement;
+  b.innerHTML = html; b.scrollTop = 0; $('dlg').hidden = false; behind().forEach((e) => (e.inert = true));
+  const h = b.querySelector('h2'); if (h) { h.id = 'dlgH'; b.setAttribute('aria-labelledby', 'dlgH'); } else b.removeAttribute('aria-labelledby');
+  const same = was !== null && was >= 0 && old === h?.textContent ? b.querySelectorAll(FOCUSABLE)[was] : null; // neu gezeichnet, zum Beispiel nach einem Tipp im Planer
+  b.tabIndex = -1; (same || b).focus({ preventScroll: true });
+}
+function closeDialog() { $('dlg').hidden = true; behind().forEach((e) => (e.inert = false)); if (dlgFrom?.isConnected && dlgFrom !== document.body) dlgFrom.focus({ preventScroll: true }); dlgFrom = null; }
+addEventListener('keydown', (e) => { // Escape tippt auf „Abbrechen“, damit wartende Fragen eine Antwort bekommen
+  if (e.key !== 'Escape') return; if (!$('layerMenu').hidden) return $('bLayers').click();
+  if (!$('dlg').hidden) $('dlgBody').querySelector('#pX,#dClose,#dCancel,#lawBack,#shutNo,#shutOk,#lnkOk,#frNo,#frNameX')?.click();
+});
+/* Für Vorleseprogramme: nur wenn sich etwas Wichtiges ändert */
+function say(msg) { $('live').textContent = ''; setTimeout(() => ($('live').textContent = msg), 50); }
 let toastT = null;
 function toast(msg, ms = 3500) { $('toast').textContent = msg; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(hideToast, ms); }
 function hideToast() { $('toast').hidden = true; }
 function setLang(l) {
   lang = l; store.set('sr.lang', l); document.documentElement.lang = l;
-  $('q').placeholder = t('searchPh'); $('grab').setAttribute('aria-label', t('sheetSize'));
+  document.title = APP.name + ': ' + areasOf(APP, false).map(([k]) => t('area_' + k)).join(', ');
+  $('q').placeholder = t('searchPh'); $('q').setAttribute('aria-label', t('searchLong')); $('qClear').setAttribute('aria-label', t('close')); $('grab').setAttribute('aria-label', t('sheetSize'));
   $('bLayers').setAttribute('aria-label', t('layers')); $('bLocate').setAttribute('aria-label', t('myLocation')); $('b3d').setAttribute('aria-label', t('view3d'));
   renderTabs(); renderAreas(); renderAvatar(); showTab(tabNow);
 }
@@ -1217,8 +1249,13 @@ setLang(lang);
 initMap();
 initSafety();
 initOpen();
-placesReady.then(() => refreshRoutes());
+gridReady.then(() => refreshRoutes());
 
 if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); }
 addEventListener('hashchange', () => openLink(location.href));
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const first = !navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (first) navigator.serviceWorker.addEventListener('controllerchange', () => placesReady.then(() => { // beim ersten Besuch kamen die Daten vor dem Speicher: noch einmal holen, damit es auch ohne Netz geht
+    for (const x of performance.getEntriesByType('resource')) if (x.name.startsWith(location.origin) && /\/(data|tiles)\//.test(x.name)) fetch(x.name).catch(() => {});
+  }), { once: true });
+}

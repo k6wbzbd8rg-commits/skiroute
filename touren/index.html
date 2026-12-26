@@ -44,7 +44,7 @@
 
 <!-- Karten-Knöpfe -->
 <div id="mapctl">
-  <button id="bLayers" class="fab" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg></button>
+  <button id="bLayers" class="fab" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg></button>
   <button id="b3d" class="fab txt">3D</button>
   <button id="bLocate" class="fab"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
 </div>
@@ -65,7 +65,8 @@
 <nav id="tabs"></nav>
 
 <div id="dlg" class="dlg" hidden><div class="dlgcard" id="dlgBody" role="dialog" aria-modal="true"></div></div>
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="live" class="sr" role="alert"></div>
 
 <script src="maplibre-gl.js"></script>
 <script src="apps.js"></script>

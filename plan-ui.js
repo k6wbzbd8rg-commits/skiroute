@@ -105,7 +105,7 @@ function drawPlanDialog() {
 async function skiNet(c) {
   const key = c.join(); if (planNet?.key === key && planNet.ls?.length) return planNet.G;
   const box = [c[0] - 0.17, c[1] - 0.12, c[0] + 0.17, c[1] + 0.12], hit = (b) => b[2] > box[0] && b[0] < box[2] && b[3] > box[1] && b[1] < box[3];
-  if (!PLACES) await placesReady; if (!PLACES) await loadPlaces();
+  startPlaces(); if (!PLACES) await placesReady; if (!PLACES) await loadPlaces();
   const all = [box[0] - 0.1, box[1] - 0.1, box[2] + 0.1, box[3] + 0.1]; await Promise.all(keysFor(...all).map(loadChunk)); if (!PLACES || boxMissing(...all)) throw new Error('netz');
   const ps = [...ROUTES.values()].filter((r) => r.kind === 'p' && hit(r.b)), ls = [...LIFTS.values()].filter((l) => hit(l.b));
   const G = Planner.buildSki(ps, ls, c);
@@ -137,7 +137,7 @@ async function findStarts() {
 async function walkNet(c, reach) {
   const key = c.join() + reach; if (planNet?.key === key) return planNet.G;
   const dy = reach / 110.5, dx = reach / (111.3 * Math.cos(c[1] * rad)), box = [c[0] - dx, c[1] - dy, c[0] + dx, c[1] + dy];
-  if (!PLACES) await placesReady; if (!PLACES) await loadPlaces();
+  startPlaces(); if (!PLACES) await placesReady; if (!PLACES) await loadPlaces();
   const all = [box[0] - 0.25, box[1] - 0.25, box[2] + 0.25, box[3] + 0.25]; await Promise.all([...keysFor(...all).map(loadWays), loadWays('long')]); if (!PLACES || boxMissing(...all)) throw new Error('netz');
   const lines = [], inn = (p) => p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3];
   const cut = (r, ll, alts) => { let a = []; const flush = (i) => { if (a.length > 1) lines.push({ name: r.name, osm: r.osm, ll: a, alts: alts && alts.slice(i - a.length, i) }); a = []; }; ll.forEach((p, i) => (inn(p) ? a.push(p) : flush(i))); flush(ll.length); };
@@ -233,7 +233,7 @@ function swapGroup(r) { const { other, ...rest } = r; return { ...other, dist: c
 /* live: Meldungen, mit denen r gerechnet wurde; bei geteilten Runden holt recheck sie nach */
 function skiRoute(q, r, live) {
   const brk = hutTime(q), town = q.starts?.find((s) => s.id === q.start)?.town;
-  const rt = { id: 'plan', plan: 'ski', kind: 'p', area: 'ski', name: town && town !== q.place.name ? t('planRoundFrom', { p: q.place.name, s: town }) : t('planRound', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: Math.round(r.stat.up), top: Math.round(Math.max(...r.alts)), ask: askOf(q), code: r.code, stat: r.stat, grade: Math.max(1, r.stat.maxGrade) };
+  const rt = { id: 'plan', plan: 'ski', kind: 'p', area: 'ski', name: q.place.name === t('yourLocation') ? t('roundNear') : town && town !== q.place.name ? t('planRoundFrom', { p: q.place.name, s: town }) : t('planRound', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: Math.round(r.stat.up), top: Math.round(Math.max(...r.alts)), ask: askOf(q), code: r.code, stat: r.stat, grade: Math.max(1, r.stat.maxGrade) };
   finishPlan(rt); rt.steps = cutSteps(r.steps, rt.dist.at(-1) / Math.max(1, r.len));
   rt.live = live && { at: live.at, sites: live.sites, off: live.off }; rt.tips = tipsOn(rt);
   rt.planH = r.time / 3600 + (brk ? 0.75 : 0); rt.brk = brk; rt.pause = brk ? pauseSpot(rt) : null;
@@ -262,7 +262,7 @@ function repOf(ll) { // Anteil, der auf demselben Weg zurückführt
 const thereBack = (r) => r.plan === 'walk' && r.rep >= 0.75;
 function walkRoute(q, r) {
   const brk = q.brk && q.hours >= 2, rep = repOf(r.ll);
-  const rt = { id: 'plan', plan: 'walk', kind: 'w', area: q.area, name: r.via ? t(rep >= 0.75 ? 'planTo' : 'planVia', { p: r.via }) : t(rep >= 0.75 ? 'planOutBack' : 'planLoop', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: r.up, top: Math.round(Math.max(...r.alts)), osm: null, ask: askOf(q), via: r.via || '', walkH: r.h };
+  const rt = { id: 'plan', plan: 'walk', kind: 'w', area: q.area, name: !r.via && q.place.name === t('yourLocation') ? t('roundNear') : r.via ? t(rep >= 0.75 ? 'planTo' : 'planVia', { p: r.via }) : t(rep >= 0.75 ? 'planOutBack' : 'planLoop', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: r.up, top: Math.round(Math.max(...r.alts)), osm: null, ask: askOf(q), via: r.via || '', walkH: r.h };
   finishPlan(rt); analyse(rt); rt.planH = r.h + (brk ? 0.75 : 0); rt.brk = brk; rt.pause = brk ? pauseSpot(rt) : null; rt.startOff = r.startOff; rt.rep = rep; rt.unk = r.unk || 0;
   rt.miss = r.miss; rt.maxSac = r.sac || 0; rt.grade = Math.max(rt.grade, Math.min(4, rt.maxSac)); // schwerste Stelle laut OpenStreetMap
   rt.short = r.h < (q.hours - (brk ? 0.75 : 0)) * 0.75;
