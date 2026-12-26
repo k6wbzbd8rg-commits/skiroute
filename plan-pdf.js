@@ -35,7 +35,7 @@ async function planPdf(r) {
   const facts = r.plan === 'ski' ? [fmtDur(r.planH * 3600000), fmtDist(r.stat.runM) + ' ' + t('planPistes'), r.stat.lifts + ' ' + t('lifts'), fmtN(r.top) + ' m ' + t('highest')] : [fmtDur((r.planH || r.fullH) * 3600000), fmtDist(r.len), '↑ ' + fmtN(r.gain) + ' m', fmtN(r.top) + ' m ' + t('highest')];
   if (r.other) facts.unshift(`${t('famGroup', { n: r.group + 1 })} (${t('level' + r.lv)})`);
   text(facts.join('  ·  '), 28, { col: '#374151' }); y += 10;
-  text(t(r.steps ? 'planPdfHow' : 'planPdfHowWalk'), 28, { b: 1, col: '#b0008a' }); y += 14;
+  if (!lawStopped(r)) text(t(r.steps ? 'planPdfHow' : 'planPdfHowWalk'), 28, { b: 1, col: '#b0008a' }); y += 14;
   if (r.plan === 'ski') { const i = openInfo(r); font(24); const l = lines(i[1], PDF_W - 2 * PDF_M - 40), h = l.length * 33 + 26; x.fillStyle = i[0] === 'okbox' ? '#dcfce7' : i[0] === 'warn' ? '#fef3c7' : '#fee2e2'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
   if (lawKind(area, r) === 'full') { const i = lawPdf(r); font(24); const l = i[1].flatMap((s) => lines(s, PDF_W - 2 * PDF_M - 40)), h = l.length * 33 + 26; x.fillStyle = i[0] === 'stop' ? '#fee2e2' : '#fef3c7'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
   if (isWalk() && r.kind === 'w') { const i = shutPdf(r); font(24); const l = i[1].flatMap((s) => lines(s, PDF_W - 2 * PDF_M - 40)), h = l.length * 33 + 26; x.fillStyle = i[0] ? '#fee2e2' : '#fef3c7'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
@@ -82,7 +82,7 @@ function drawPdfMap(x, r, X, Y, W, H) { // eigene Zeichnung: umliegende Pisten b
   const line = (ll, col, w, dash = []) => { x.beginPath(); ll.forEach((p, i) => { const q = P(p); i ? x.lineTo(...q) : x.moveTo(...q); }); x.strokeStyle = col; x.lineWidth = w; x.setLineDash(dash); x.stroke(); x.setLineDash([]); };
   x.save(); x.beginPath(); x.rect(X, Y, W, H); x.clip(); x.fillStyle = '#f1f5f9'; x.fillRect(X, Y, W, H); x.lineCap = x.lineJoin = 'round';
   const pad = 0.05, near = (q) => q[2] > b[0] - pad && q[0] < b[2] + pad && q[3] > b[1] - pad && q[1] < b[3] + pad;
-  x.globalAlpha = 0.35; for (const q of ROUTES.values()) if ((r.kind === 'p' ? q.kind === 'p' : q.kind === 'w') && near(q.b)) line(q.ll, r.kind === 'p' ? PISTE_COL[q.grade] : '#64748b', 3);
+  x.globalAlpha = 0.35; for (const q of ROUTES.values()) if (q.kind === r.kind && near(q.b)) line(q.ll, r.kind === 'p' ? PISTE_COL[q.grade] : '#64748b', 3);
   if (r.kind === 'p') for (const l of LIFTS.values()) if (near(l.b)) line(l.ll, '#111', 2, [8, 6]);
   x.globalAlpha = 1;
   const segs = r.steps ? r.steps.map((s) => ({ lift: s.k !== 'run', ll: lineAt(r, s.d0, s.d1) })).filter((s) => s.ll.length > 1) : [{ ll: r.ll }];

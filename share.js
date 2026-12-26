@@ -45,7 +45,7 @@ function routeLink(r) {
     const [a, b] = r.group ? [r.other, r] : [r, r.other], m = r.meet, n = Math.round;
     return linkUrl(['s', r.place.name, ...r.place.c, r.ask, r.group || 0, b ? [m.type, m.name || '', ...m.c, n(m.a.d), n(m.a.t), n(m.b.d), n(m.b.t)] : 0], [a.code.length, ...a.code, ...(b ? b.code : [])]);
   }
-  if (r.plan === 'walk') return linkUrl(['w', r.area, r.place.name, ...r.place.c, r.ask, r.via, r.gain, +r.walkH.toFixed(3), r.miss || 0], packLine(r.ll, r.alts));
+  if (r.plan === 'walk') return linkUrl(['w', r.area, r.place.name, ...r.place.c, r.ask, r.via, r.gain, +r.walkH.toFixed(3), r.miss || 0, r.maxSac || 0], packLine(r.ll, r.alts));
   return linkUrl(['t', r.plan ? r.area : area, r.id, +r.ll[0][0].toFixed(4), +r.ll[0][1].toFixed(4)]);
 }
 const canShare = (r) => (r.plan === 'ski' || r.plan === 'walk' ? !!r.ask && (r.plan === 'walk' ? !!r.walkH : !!r.code) : true); // vor diesem Update gespeicherte Routen haben noch keine Angaben
@@ -53,9 +53,10 @@ const shareBtn = (r) => (canShare(r) ? `<button class="btn alt wide" id="dShare"
 function bindShare(r) {
   if (!$('dShare')) return;
   $('dShare').onclick = () => {
-    const h = fmtDur((r.plan === 'match' ? r.fullH : expectedH(r)) * 3600000);
+    const h = fmtDur((r.plan === 'match' ? r.fullH : totalH(r)) * 3600000);
     let text = r.plan === 'ski' ? t('shareSki', { p: r.place.name, t: h, d: fmtDist(r.stat.runM), l: r.stat.lifts }) : t('shareTour', { p: title(r), d: fmtDist(r.len), u: fmtN(r.gain), t: h });
     if (r.other) text += ` ${t('famMeet')}: ${r.pause.name}.`;
+    if (r.kind === 's' || r.kind === 'n') text += ` ${t('shareLaw')}`;
     sendLink(title(r), text, routeLink(r));
   };
 }
@@ -112,13 +113,13 @@ function openSkiLink([, place, lon, lat, ask, group, meet], nums) {
   });
   return true;
 }
-function openWalkLink([, a, place, lon, lat, ask, via, up, h, miss], nums) {
+function openWalkLink([, a, place, lon, lat, ask, via, up, h, miss, sac], nums) {
   const c = spot(lon, lat), line = unpackLine(nums);
   if (!['wandern', 'trail'].includes(a) || !c || !line || num(up, 0, 1e4) === null || !num(h, 0.05, 48)) return false;
   openShared(a, async () => {
     const near = (p) => Math.abs(p[1] - c[1]) < 0.25 && Math.abs(p[0] - c[0]) < 0.35 && nearestOnLine([p[0], p[1]], line.ll).d < 90;
     const pois = ['peak', 'hut'].flatMap((type) => PLACES[type + 's'].filter(near).map((p) => ({ name: p[2], ele: p[3], type })));
-    return walkRoute(readAsk(ask, a, place, c), { ...line, via: str(via, 80), up, h, startOff: hav(c, line.ll[0]), miss: miss === 'peak' || miss === 'hut' ? miss : null, pois });
+    return walkRoute(readAsk(ask, a, place, c), { ...line, via: str(via, 80), up, h, startOff: hav(c, line.ll[0]), miss: miss === 'peak' || miss === 'hut' ? miss : null, pois, sac: num(sac, 0, 9) || 0 });
   });
   return true;
 }

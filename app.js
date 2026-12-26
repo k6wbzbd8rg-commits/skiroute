@@ -52,8 +52,8 @@ const AREAS = { // app: zu welcher App die Sportart gehört (apps.js). Die Reihe
   ski: { app: 'ski', kinds: ['p'], color: '#2563eb', em: '🎿', lifts: true },
   wandern: { app: 'ski', kinds: ['w'], color: '#dc2626', em: '🥾' },
   skitour: { app: 'tour', kinds: ['s'], color: '#7c3aed', em: '⛷️' },
-  trail: { app: 'tour', kinds: ['w'], color: '#ea580c', em: '🏃' },
-  schneeschuh: { app: 'tour', kinds: ['n'], color: '#0891b2', em: '❄️' },
+  trail: { app: 'tour', kinds: ['w'], color: '#c2410c', em: '🏃' },
+  schneeschuh: { app: 'tour', kinds: ['n'], color: '#0e7490', em: '❄️' },
   klettern: { app: 'tour', kinds: [], color: '#78716c', em: '🧗', soon: true },
 };
 const areasOf = (app, all = true) => Object.entries(AREAS).filter(([, a]) => a.app === app.id && (all || !a.soon));
@@ -77,7 +77,12 @@ addEventListener('storage', (e) => { if (e.key === 'sr.profile' && e.newValue) l
 addEventListener('pageshow', (e) => { if (e.persisted) loadProfile(); });
 const saveProfile = () => store.set('sr.profile', profile);
 let area = [profile.apps?.[APP.id]?.area, profile.area].find(isMine) || areasOf(APP)[0][0];
-function setArea(k) { area = k; setApp({ area: k }); renderAreas(); }
+function setArea(k) {
+  area = k; setApp({ area: k }); renderAreas();
+  const other = (r) => r && !AREAS[k].kinds.includes(r.kind); // eine Skitour bleibt eine Skitour: nicht als Trail weiterführen, sonst fehlt die Lawinenprüfung
+  if (other(navRoute)) navRoute = null;
+  if (other(selected)) { selected = null; setSel(null); }
+}
 const setApp = (v) => { profile.apps = { ...profile.apps, [APP.id]: { ...profile.apps?.[APP.id], ...v } }; saveProfile(); };
 const isOnboarded = () => !!profile.apps?.[APP.id]?.on;
 const levelOf = (a = area) => profile.levels[a] || 1;
@@ -135,8 +140,9 @@ function analyse(r) {
   if (r.kind === 's' || r.kind === 'n') {
     const gs = r.gain < 700 ? 1 : r.gain < 1100 ? 2 : r.gain < 1500 ? 3 : 4;
     const ss = maxDeg < 25 ? 1 : maxDeg < 30 ? 2 : maxDeg < 35 ? 3 : 4;
-    g = Math.round((2 * ss + gs) / 3);
-    if (r.top > 3000) g = Math.max(g, 3);
+    g = r.piste ? Math.round((2 * ss + gs) / 3) : Math.max(ss, Math.min(gs, 3)); // im Gelände zählt das Schwerere: Steilheit gleicht wenig Höhenmeter nicht aus
+    g = Math.max(g, gs > 1 ? 2 : 1); // ab 700 Höhenmetern nie „leicht“
+    if (!r.piste) g = Math.max(g, r.top > 3600 ? 4 : r.top > 3000 ? 3 : 1); // so hoch meist Gletscher
     if (r.kind === 'n') g = Math.min(g, 3);
   } else if (r.kind === 'w') {
     const gs = r.gain > 1300 || r.len > 22000 ? 3 : r.gain > 650 || r.len > 12000 ? 2 : 1;
@@ -151,12 +157,20 @@ function expectedH(r, a = area, personal = true) {
   const km = r.len / 1000, up = r.gain, down = r.loop ? r.gain : Math.max(0, up * 0.3);
   let h;
   if (a === 'skitour') { const v = up / 400, hz = km / 4.5; h = Math.max(v, hz) + Math.min(v, hz) / 2 + (r.loop ? up / 2500 : 0); }
-  else if (a === 'schneeschuh') { const v = up / 330 + down / 600, hz = km / 3.5; h = Math.max(v, hz) + Math.min(v, hz) / 2; }
+  else if (a === 'schneeschuh') { const v = up / 330 + (r.loop ? down / 600 : 0), hz = km / 3.5; h = Math.max(v, hz) + Math.min(v, hz) / 2; }
   else if (a === 'trail') { const v = up / 600 + down / 1200, hz = km / 8; h = Math.max(v, hz) + Math.min(v, hz) / 2; }
   else if (a === 'ski') h = km / 25;
   else { const v = up / 300 + down / 500, hz = km / 4; h = Math.max(v, hz) + Math.min(v, hz) / 2; }
   const p = personal ? (profile.pace[a] || 1) : 1;
   return h / p;
+}
+/* Skitour und Schneeschuh samt Abfahrt oder Rückweg. expectedH rechnet bei einfachen Strecken nur den Aufstieg. */
+const twoWay = (r, a = area) => !r.loop && (a === 'skitour' || a === 'schneeschuh');
+function totalH(r, a = area, personal = true) {
+  const h = expectedH(r, a, personal); if (!twoWay(r, a)) return h;
+  const km = r.len / 1000;
+  if (a === 'skitour') return h + 0.25 + Math.max(r.gain / 1400, km / 12); // Umbau am Gipfel, Abfahrt, flache Stücke hinaus
+  const v = r.gain / 600, hz = km / 3.5; return h + (Math.max(v, hz) + Math.min(v, hz) / 2) / (personal ? profile.pace[a] || 1 : 1);
 }
 function fitOf(r, a = area) {
   const L = levelOf(a);
@@ -381,7 +395,7 @@ function setSheet(s) { sheet.dataset.s = String(s); }
 function sheetPad() { return innerWidth >= 900 ? { top: 130, bottom: 40, left: 440, right: 70 } : { top: 140, bottom: sheet.getBoundingClientRect().height + 20, left: 30, right: 70 }; }
 
 function gradeBadge(r) { return `<span class="grade ${r.kind === 'p' ? 'p' : 'g'}${r.grade}" title="${esc(t('grade' + r.grade))}">${r.grade}</span>`; }
-function fitTag(r) { const f = fitOf(r); return `<span class="tag ${f}">${t('fit_' + f)}</span>`; }
+function fitTag(r) { const f = fitOf(r), no = lawStopped(r); return `<span class="tag ${no ? 'hard' : f}"${ROUTES.has(r.id) ? ` data-fit="${r.id}"` : ''}>${t(no ? 'lawTag' : 'fit_' + f)}</span>`; } // bei Abraten kein grünes „passt zu dir“
 const title = (r) => r.name || r.ref || (r.from && r.to ? `${r.from} – ${r.to}` : t('unnamed'));
 
 function renderSheet() {
@@ -391,7 +405,7 @@ function renderSheet() {
   if (A.soon) { body.innerHTML = `<div class="stack"><h2>${A.em} ${t('area_' + area)}</h2><p class="mut">${t('climbSoon')}</p></div>`; return; }
   const z = mapReady ? map.getZoom() : 0;
   if (z < 8 || !lastList.length) {
-    body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2><p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>
+    body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2>${z < 8 ? '' : lawForList(focus ? focus.c : map.getCenter().toArray())}<p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>
       <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${z < 8 ? '' : tourKindBar()}${planTeaser()}</div>`;
     bindTeaser(); bindTourKind(body);
     $('sLoc').onclick = () => locate(true); $('sSearch').onclick = () => { $('q').focus(); };
@@ -415,7 +429,7 @@ function renderSheet() {
     <p class="hint">${t('forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
     ${tourKindBar()}
-    <div class="list">${shown.map(({ r, d, more }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
+    <div class="list">${shown.map(({ r, d, more }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${twoWay(r) ? t('inTotal', { t: fmtDur(totalH(r) * 3600000) }) : fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
     <p class="hint">${t('dataNote')}</p></div>`;
   bindTeaser(); bindTourKind(body);
   body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
@@ -445,15 +459,16 @@ function renderDetail() {
     <div class="stats">
       <div class="stat"><b>${fmtDist(r.len)}</b><span>${t('length')}</span></div>
       <div class="stat"><b class="upc">↑ ${fmtN(r.gain)} m</b><span>${t('ascent')}</span></div>
-      <div class="stat"><b>${fmtDur(exp * 3600000)}</b><span>${t('timeForYou')}</span></div>
+      <div class="stat"><b>${fmtDur(exp * 3600000)}</b><span>${t(twoWay(r) ? 'timeUp' : 'timeForYou')}</span></div>
       <div class="stat"><b>${fmtN(r.top)} m</b><span>${t('highest')}</span></div>
-      <div class="stat"><b>${r.steep}°</b><span>${t('steepest')}</span></div>
-      <div class="stat"><b>${r.loop ? t('loop') : t('oneWay')}</b><span>${t('type')}</span></div>
+      <div class="stat"><b id="steepV">${steepText(r)}</b><span>${t('steepest')}</span></div>
+      ${twoWay(r) ? `<div class="stat"><b>${fmtDur(totalH(r) * 3600000)}</b><span>${t(area === 'skitour' ? 'timeAllSki' : 'timeAllFoot')}</span></div>` : `<div class="stat"><b>${r.loop ? t('loop') : t('oneWay')}</b><span>${t('type')}</span></div>`}
     </div>
-    ${tourInfo(r)}
+    ${r.kind === 's' || r.kind === 'n' ? `<p class="hint">${t('steepNote')}</p>` : ''}
     ${openForRoute(r)}
-    ${shutForRoute(r)}
     ${lawForRoute(r)}
+    ${shutForRoute(r)}
+    ${tourInfo(r)}
     ${r.from || r.to ? `<p class="mut">${esc(r.from || '?')} → ${esc(r.to || '?')}</p>` : ''}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
     <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
@@ -576,7 +591,7 @@ $('bLayers').onclick = () => {
   m.innerHTML = `<button data-b="map" role="menuitemradio" aria-checked="${layerState.base === 'map'}">${t('lMap')}</button>
     <button data-b="sat" role="menuitemradio" aria-checked="${layerState.base === 'sat'}">${t('lSat')}</button><hr>
     <button data-t="slope" role="menuitemcheckbox" aria-checked="${layerState.slope}">${t('lSlope')} <span>${layerState.slope ? '✓' : ''}</span></button>
-    ${layerState.slope ? `<div class="leg"><span><i style="background:#f5dc00"></i>30°</span><span><i style="background:#ff8c00"></i>35°</span><span><i style="background:#e61e1e"></i>40°</span><span><i style="background:#9628aa"></i>45°</span><span>${t('slopeZoom')}</span></div>` : ''}
+    ${layerState.slope ? `<div class="leg"><span><i style="background:#f5dc00"></i>30°</span><span><i style="background:#ff8c00"></i>35°</span><span><i style="background:#e61e1e"></i>40°</span><span><i style="background:#9628aa"></i>45°</span><span>${t('slopeZoom')}</span><span>${t('steepNote')}</span></div>` : ''}
     <button data-t="hill" role="menuitemcheckbox" aria-checked="${layerState.hill}">${t('lHill')} <span>${layerState.hill ? '✓' : ''}</span></button>
     ${baseOk ? '' : `<div class="leg">${t('baseOffline')}</div>`}`;
   m.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.b) layerState.base = b.dataset.b; else layerState[b.dataset.t] = !layerState[b.dataset.t]; applyLayers(); $('bLayers').click(); $('bLayers').click(); };
@@ -1010,7 +1025,7 @@ $('avatar').onclick = () => showTab('profile');
 function onboarding(step = 0) {
   if (step === 0) {
     openDialog(`<h2>${t('welcome')}</h2><p class="mut">${t('welcome_' + APP.id)}</p>
-      <div class="stack">${areasOf(APP).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
+      <div class="stack">${areasOf(APP, false).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
       <button class="btn alt wide" id="oOther" style="flex-direction:column;gap:2px"><span>${OTHER.em} ${t('openOther')} ↗</span><span class="small mut" style="font-weight:400">${otherSports()}</span></button>
       <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>`);
     $('oOther').onclick = () => goOther();
@@ -1018,7 +1033,7 @@ function onboarding(step = 0) {
     $('dlgBody').querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { setArea(b.dataset.a); onboarding(AREAS[area].soon ? 2 : 1); }));
   } else if (step === 1) {
     openDialog(`<h2>${t('howGood', { a: t('area_' + area) })}</h2><p class="mut">${t('howGoodText')}</p>
-      <div class="stack">${[1, 2, 3, 4].map((l) => `<button class="btn alt wide" data-l="${l}" style="flex-direction:column;align-items:flex-start;gap:2px"><b>${t('level' + l)}</b><span class="small mut" style="font-weight:400;text-align:left">${t('levelDesc' + l)}</span></button>`).join('')}</div>`);
+      <div class="stack">${[1, 2, 3, 4].map((l) => `<button class="btn alt wide" data-l="${l}" style="flex-direction:column;align-items:flex-start;gap:2px"><b>${t('level' + l)}</b><span class="small mut" style="font-weight:400;text-align:left">${t((area === 'trail' ? 'levelDescT' : 'levelDesc') + l)}</span></button>`).join('')}</div>`);
     $('dlgBody').querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { profile.levels[area] = +b.dataset.l; saveProfile(); onboarding(2); }));
   } else {
     openDialog(`<h2>${t('locationTitle')}</h2><p class="mut">${t('geoWhy')}</p>

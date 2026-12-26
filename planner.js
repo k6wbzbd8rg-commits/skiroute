@@ -328,7 +328,7 @@ const Planner = (() => {
   /* ---------- Zu Fuß: Wegenetz ---------- */
   const SAC = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 4, demanding_alpine_hiking: 5, difficult_alpine_hiking: 5, via_ferrata: 9 };
   const WALK = { wandern: [4, 300, 500], trail: [8, 600, 1200] }; // km/h, Höhenmeter/h auf und ab
-  const GAIN_MAX = [0, 550, 1000, 1500, 9999], SLOPE_MAX = [0, 24, 33, 45, 90];
+  const LEN_MAX = [0, 12000, 22000, 45000, 1e9], GAIN_MAX = [0, 550, 1000, 1500, 9999], SLOPE_MAX = [0, 24, 33, 45, 90];
   function buildWalk(lines, center) {
     const xy = projector(center), id = new Map(), P = [], L = [], A = [], out = [];
     const node = (p, a) => { const k = p[0].toFixed(5) + ',' + p[1].toFixed(5); let i = id.get(k); if (i === undefined) { i = P.length; id.set(k, i); P.push(xy(p)); L.push(p); A.push(a); out.push([]); } return i; };
@@ -365,7 +365,8 @@ const Planner = (() => {
   }
   /* o: {area, level, hours, breakMin, prefs: explore|easy|peak|hut (mehrere möglich), seed, pace}; pois: [{c,name,ele,type}] */
   function planWalk(G, near, pois, o) {
-    const { P, A, L, out } = G, s0 = G.xy(near), [vh, vu, vd] = WALK[o.area], T = (o.hours - (o.breakMin || 0) / 60) * (o.pace || 1), lvl = o.level, rnd = rng(o.seed || 1);
+    const { P, A, L, out } = G, s0 = G.xy(near), [vh, vu, vd] = WALK[o.area], lvl = o.level, most = LEN_MAX[lvl] / 1000 / vh + GAIN_MAX[lvl] * (1 / vu + 1 / vd) / 2, T = Math.min((o.hours - (o.breakMin || 0) / 60) * (o.pace || 1), most), // länger geht mit diesem Können nicht
+       rnd = rng(o.seed || 1);
     const big = Math.max(...G.size), minSize = Math.min(150, big);
     let S = -1, sd = Infinity; P.forEach((p, i) => { const m = Math.hypot(p[0] - s0[0], p[1] - s0[1]); if (m < sd && G.size[G.comp[i]] >= minSize) { sd = m; S = i; } });
     if (S < 0) return [];
@@ -392,15 +393,15 @@ const Planner = (() => {
     for (const [X, via] of targets) {
       const go = back(D, X, S); if (!go || !go.length) continue;
       const used = new Set(go.map((x) => x[0])), B = dij(X, used, T * 3, S), ho = back(B, S, X); if (!ho) continue;
-      const es = [...go, ...ho], ll = [L[S]], alts = [A[S]], hit = new Set(); let m = 0, rep = 0;
+      const es = [...go, ...ho], ll = [L[S]], alts = [A[S]], hit = new Set(); let m = 0, rep = 0, sac = 0;
       const cnt = new Set();
-      for (const [e, v] of es) { m += e.m; if (cnt.has(e)) rep += e.m; cnt.add(e); ll.push(L[v]); alts.push(A[v]); for (const p of poiAt.get(v) || []) hit.add(p); }
+      for (const [e, v] of es) { m += e.m; sac = Math.max(sac, e.sac); if (cnt.has(e)) rep += e.m; cnt.add(e); ll.push(L[v]); alts.push(A[v]); for (const p of poiAt.get(v) || []) hit.add(p); }
       let up = 0, ref = alts[0]; for (const a of alts) { if (a - ref >= 3) { up += a - ref; ref = a; } else if (ref - a >= 3) ref = a; }
       const ver = up / vu + up / vd, hz = m / 1000 / vh, h = Math.max(ver, hz) + Math.min(ver, hz) / 2;
-      if (up > GAIN_MAX[lvl] || h > T * 1.2) continue;
+      if (up > GAIN_MAX[lvl] || m > LEN_MAX[lvl] || h > T * 1.2) continue;
       const wish = ['peak', 'hut'].filter((t) => has(o, t)), nice = wish.filter((t) => [...hit].some((p) => p.type === t)).length;
       const score = Math.abs(h - T) / T * 6 + rep / m * 2.2 - Math.min(3, hit.size) * 0.12 - nice * 1.3 + (has(o, 'easy') ? up / Math.max(1, m) * 14 : 0) + (via && wish.includes(via.type) ? -0.2 : 0);
-      res.push({ ll, alts, m, up: Math.round(up), h: h / (o.pace || 1), rep: rep / m, via: via || [...hit].sort((a, b) => has(o, b.type) - has(o, a.type) || (b.ele || 0) - (a.ele || 0))[0] || null, pois: [...hit], score, set: cnt, startOff: sd });
+      res.push({ ll, alts, m, sac, up: Math.round(up), h: h / (o.pace || 1), rep: rep / m, via: via || [...hit].sort((a, b) => has(o, b.type) - has(o, a.type) || (b.ele || 0) - (a.ele || 0))[0] || null, pois: [...hit], score, set: cnt, startOff: sd });
     }
     res.sort((a, b) => a.score - b.score);
     const pick = []; for (const r of res) { if (pick.length >= 6) break; if (pick.every((q) => { let c = 0, tot = 0; for (const e of r.set) { tot += e.m; if (q.set.has(e)) c += e.m; } return c / tot < 0.6; })) pick.push(r); }
