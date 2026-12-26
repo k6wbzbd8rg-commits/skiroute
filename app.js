@@ -13,7 +13,7 @@ const store = {
 const LANGS = ['de', 'en', 'fr', 'it', 'sl', 'es', 'nl', 'pl'];
 const LANG_NAMES = ['Deutsch', 'English', 'Français', 'Italiano', 'Slovenščina', 'Español', 'Nederlands', 'Polski'];
 const LOCALES = ['de-DE', 'en-GB', 'fr-FR', 'it-IT', 'sl-SI', 'es-ES', 'nl-NL', 'pl-PL'];
-let lang = store.get('sr.lang', null) || (LANGS.includes((navigator.language || 'de').slice(0, 2)) ? navigator.language.slice(0, 2) : 'de');
+let lang = store.get('sr.lang', null) || (navigator.languages || [navigator.language || 'en']).map((l) => l.slice(0, 2)).find((l) => LANGS.includes(l)) || 'en'; // unbekannte Sprache: Englisch
 const li = () => Math.max(0, LANGS.indexOf(lang));
 function t(k, v) {
   const e = I18N[k]; let s = e ? (e[li()] || e[0]) : k;
@@ -58,7 +58,8 @@ const AREAS = { // app: zu welcher App die Sportart gehört (apps.js). Die Reihe
 };
 const areasOf = (app, all = true) => Object.entries(AREAS).filter(([, a]) => a.app === app.id && (all || !a.soon));
 const isMine = (k) => AREAS[k]?.app === APP.id;
-const OSM_GRADE = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 3, demanding_alpine_hiking: 4, difficult_alpine_hiking: 4, via_ferrata: 4, novice: 1, easy: 1, intermediate: 2, advanced: 3, expert: 4, freeride: 4, extreme: 4 };
+const OSM_GRADE = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 3, demanding_alpine_hiking: 4, difficult_alpine_hiking: 4, via_ferrata: 4, novice: 1, easy: 1, beginner: 1, blue: 1, intermediate: 2, advanced: 3, difficult: 3, expert: 4, freeride: 4, extreme: 4 };
+const osmGrade = (s) => Math.max(0, ...String(s || '').split(';').map((x) => OSM_GRADE[x.trim()] || 0)); // „easy;intermediate“: das Schwerere zählt
 const GRADE_COL = ['', '#16a34a', '#2563eb', '#dc2626', '#111827'];
 const PISTE_COL = ['', '#2563eb', '#dc2626', '#111827', '#f59e0b']; // blau, rot, schwarz, Freeride/Experten
 
@@ -88,33 +89,56 @@ const isOnboarded = () => !!profile.apps?.[APP.id]?.on;
 const levelOf = (a = area) => profile.levels[a] || 1;
 
 /* ---------- Daten der Alpen ---------- */
-const getJSON = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const slow = (ms) => (AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {});
+const getJSON = (u) => fetch(u, slow(60000)).then((r) => (r.ok ? r.json() : r.status === 404 ? null : undefined)).catch(() => undefined); // null: gibt es nicht, undefined: nicht geladen
 const decLine = (p) => { const out = []; let x = 0, y = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; out.push([x / 1e5, y / 1e5]); } return out; };
 const decAlt = (a) => { const out = []; let v = 0; for (const d of a) { v += d; out.push(v); } return out; };
 const ROUTES = new Map(), LIFTS = new Map();
 let PLACES = null;
 initShut();
-const placesReady = fetch('data/places.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((p) => { PLACES = p; });
-const CHUNKS = {};
+let placesReady; // bei schlechtem Netz noch einmal versuchen
+function loadPlaces() { return (placesReady = getJSON('data/places.json').then((p) => { PLACES = p || null; })); }
+loadPlaces();
+const CHUNKS = {}, MISSING = new Set(); // MISSING: Kacheln, die wegen schlechtem Netz fehlen
+/* Pisten und Lifte, die es laut Namen nicht mehr gibt */
+const GONE = /abandon|stillgelegt|ehemalig|dismess|aufgelassen|\((ferm[ée]e?|geschlossen)\)/i;
+/* Einzelne unmögliche Höhen (Schluchten, Fehler im Höhenmodell) durch die Umgebung ersetzen */
+function cleanAlts(ll, a) {
+  if (a.length !== ll.length) return a; const d = cum(ll), o = a.slice();
+  for (let i = 1; i < o.length - 1; i++) {
+    let j = i; while (j < o.length && Math.abs(o[j] - o[i - 1]) > 80 + 1.2 * (d[j] - d[i - 1])) j++;
+    if (j === i || j >= o.length || d[j] - d[i - 1] > 1500) continue;
+    for (let k = i; k < j; k++) o[k] = Math.round(o[i - 1] + (o[j] - o[i - 1]) * (d[k] - d[i - 1]) / (d[j] - d[i - 1] || 1));
+  }
+  return o;
+}
 function gainOf(a) { let up = 0, ref = a[0]; for (const v of a) { if (v - ref >= 3) { up += v - ref; ref = v; } else if (ref - v >= 3) ref = v; } return Math.round(up); }
 function decodeChunk(d) {
   for (const r of d.r || []) {
-    if (ROUTES.has(r.i)) continue;
-    let ll = decLine(r.p), alts = decAlt(r.a), from = r.f || null, to = r.t || null;
+    if (ROUTES.has(r.i) || (r.k === 'p' && GONE.test(r.n || ''))) continue;
+    let ll = decLine(r.p), raw = decAlt(r.a), alts = r.ch ? raw : cleanAlts(ll, raw), from = r.f || null, to = r.t || null;
     const loop = hav(ll[0], ll.at(-1)) < 80;
     // Touren bergauf ausrichten, Pisten bergab. Amtliche Routen (ch) sind schon richtig herum und nennen ihre Höhenmeter selbst.
     if (!loop && !r.ch && alts.length === ll.length && (r.k === 'p' ? alts[0] < alts.at(-1) : alts[0] > alts.at(-1))) { ll = ll.reverse(); alts = alts.reverse(); if (r.k !== 's' && r.k !== 'n') [from, to] = [to, from]; } // Skitour: Start und Ziel gelten bergauf, die Linie liegt in den Daten beliebig herum
-    const rt = { id: r.i, kind: r.k, name: r.n || null, ref: r.r || null, osm: r.d || null, from, to, desc: r.ds || null, len: r.len, gain: (!r.ch && gainOf(alts)) || r.up, top: r.top, ll, alts, extra: (r.x || []).map(decLine), b: r.b, loop };
+    const rt = { id: r.i, kind: r.k, name: r.n || null, ref: r.r || null, osm: r.d || null, from, to, desc: r.ds || null, len: r.len, gain: (!r.ch && gainOf(alts)) || r.up, top: alts.some((v, i) => v !== raw[i]) ? Math.max(...alts) : r.top, ll, alts, extra: (r.x || []).map(decLine), b: r.b, loop };
+    if (r.k === 'p') {
+      rt.drop = Math.max(...alts) - Math.min(...alts);
+      rt.area = ll.length > 3 && ll[0][0] === ll.at(-1)[0] && ll[0][1] === ll.at(-1)[1]; // Umriss einer Pistenfläche, keine Abfahrt
+      rt.circuit = r.i[0] === 'r' && r.len > 6000 && rt.gain > 700; // Skirunde über mehrere Lifte
+    } else if (alts.every((v) => v === 0)) rt.noAlt = true; // außerhalb des Höhenmodells
     tourExtras(rt, r); // tours.js
     analyse(rt);
     ROUTES.set(r.i, rt);
   }
-  for (const l of d.l || []) if (!LIFTS.has(l.i)) LIFTS.set(l.i, { id: l.i, name: l.n || null, type: l.ty, ll: decLine(l.p), alts: l.a, b: l.b });
+  for (const l of d.l || []) if (!LIFTS.has(l.i) && !GONE.test(l.n || '')) LIFTS.set(l.i, { id: l.i, name: l.n || null, type: l.ty, ll: decLine(l.p), alts: l.a, b: l.b });
 }
 function loadChunk(key) {
   if (key.startsWith('w1_')) return loadWays(key.slice(3)); // zusätzlicher Weg aus der Suche
   if (/^[ts]1_/.test(key)) return loadTours(key);
-  if (!CHUNKS[key]) CHUNKS[key] = getJSON(key === 'long' ? 'data/long.json' : `data/c_${key}.json`).then((d) => { if (d) decodeChunk(d); return true; });
+  if (!CHUNKS[key]) CHUNKS[key] = getJSON(key === 'long' ? 'data/long.json' : `data/c_${key}.json`).then((d) => {
+    if (d === undefined) { delete CHUNKS[key]; MISSING.add(key); return false; } // Netzfehler: beim nächsten Mal neu versuchen
+    MISSING.delete(key); if (d) decodeChunk(d); return true;
+  });
   return CHUNKS[key];
 }
 function keysFor(w, s, e, n) {
@@ -124,6 +148,7 @@ function keysFor(w, s, e, n) {
   return out;
 }
 const loadBox = (w, s, e, n) => Promise.all(keysFor(w, s, e, n).map(isWalk() ? loadWays : area === 'skitour' ? loadTours : loadChunk));
+const boxMissing = (w, s, e, n) => MISSING.size > 0 && keysFor(w, s, e, n).some((k) => MISSING.has(k));
 
 /* Schwierigkeit: eigene Bewertung aus Höhenmetern, Steilheit, Höhe und OSM-Angabe */
 function analyse(r) {
@@ -135,7 +160,7 @@ function analyse(r) {
     if (run >= 60) maxDeg = Math.max(maxDeg, Math.atan2(Math.abs(r.alts[i] - r.alts[jj]), run) / rad);
   }
   r.steep = Math.round(maxDeg);
-  const osm = Math.max(OSM_GRADE[r.osm] || 0, OSM_GRADE[r.sac] || 0); // sac: schwerster Abschnitt laut OpenStreetMap (closures.js)
+  const osm = Math.max(osmGrade(r.osm), osmGrade(r.sac)); // sac: schwerster Abschnitt laut OpenStreetMap (closures.js)
   let g;
   if (r.kind === 's' || r.kind === 'n') {
     const gs = r.gain < 700 ? 1 : r.gain < 1100 ? 2 : r.gain < 1500 ? 3 : 4;
@@ -147,7 +172,7 @@ function analyse(r) {
   } else if (r.kind === 'w') {
     const gs = r.gain > 1300 || r.len > 22000 ? 3 : r.gain > 650 || r.len > 12000 ? 2 : 1;
     g = Math.max(gs, maxDeg > 32 ? 3 : 1);
-  } else g = osm || 2;
+  } else { r.noGrade = !osm; g = osm || 3; } // ohne Angabe lieber schwerer einschätzen
   r.grade = r.official || Math.max(1, Math.min(4, Math.max(g, osm))); // official: Angabe des SAC
 }
 
@@ -172,8 +197,8 @@ function totalH(r, a = area, personal = true) {
   if (a === 'skitour') return h + 0.25 + Math.max(r.gain / 1400, km / 12); // Umbau am Gipfel, Abfahrt, flache Stücke hinaus
   const v = r.gain / 600, hz = km / 3.5; return h + (Math.max(v, hz) + Math.min(v, hz) / 2) / (personal ? profile.pace[a] || 1 : 1);
 }
-function fitOf(r, a = area) {
-  const L = levelOf(a);
+function fitOf(r, a = area) { // null: lässt sich nicht einschätzen
+  const L = levelOf(a); if (r.noAlt || r.circuit) return null;
   if (r.grade <= L) return 'fit';
   if (r.grade === L + 1) return 'up';
   return 'hard';
@@ -184,14 +209,14 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e9eee6' } }] };
 const PACKS = {};
 function getPack(name) {
-  if (!PACKS[name]) PACKS[name] = fetch('tiles/' + name + '.wasm').then((r) => (r.ok ? r.arrayBuffer() : null)).then((buf) => {
+  if (!PACKS[name]) PACKS[name] = fetch('tiles/' + name + '.wasm', slow(60000)).then((r) => { if (!r.ok && r.status !== 404) throw r.status; return r.ok ? r.arrayBuffer() : null; }).then((buf) => {
     if (!buf) return null;
-    const u = new Uint8Array(buf); let o = 9;
+    const u = new Uint8Array(buf); let o = 9; if (u.length < 10) return null;
     const leb = () => { let v = 0, s = 0, b; do { b = u[o++]; v |= (b & 127) << s; s += 7; } while (b & 128); return v; };
     leb(); const nl = leb(); o += nl;
     const n = new DataView(buf).getUint32(o, true);
     return { idx: JSON.parse(new TextDecoder().decode(new Uint8Array(buf, o + 4, n))), buf, base: o + 4 + n };
-  }).catch(() => null);
+  }).catch(() => { delete PACKS[name]; return undefined; }); // Netzfehler: nicht merken
   return PACKS[name];
 }
 maplibregl.addProtocol('pack', async (params) => {
@@ -199,7 +224,7 @@ maplibregl.addProtocol('pack', async (params) => {
   const name = z <= 7 ? 'base' : `${x >> (z - 8)}_${y >> (z - 8)}`;
   const p = await getPack(name), e = p && p.idx[`${kind}/${z}/${x}/${y}`];
   if (!e) { // leere, durchsichtige Kachel
-    const c = new OffscreenCanvas(1, 1); const b = await c.convertToBlob(); return { data: await b.arrayBuffer() };
+    const c = new OffscreenCanvas(1, 1); c.getContext('2d'); const b = await c.convertToBlob(); return { data: await b.arrayBuffer() };
   }
   return { data: p.buf.slice(p.base + e[0], p.base + e[0] + e[1]) };
 });
@@ -209,6 +234,7 @@ const DEMT = {}, DEMV = {}, DEMN = 1024 * 256;
 function demTile(x, y) {
   const k = x + '/' + y;
   if (!(k in DEMT)) DEMT[k] = getPack(`dem_${x >> 2}_${y >> 2}`).then(async (p) => {
+    if (p === undefined) delete DEMT[k];
     const e = p && p.idx[k]; if (!e) return null;
     const bm = await createImageBitmap(new Blob([new Uint8Array(p.buf, p.base + e[0], e[1])], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
     const cv = document.createElement('canvas'); cv.width = cv.height = 256; const ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(bm, 0, 0);
@@ -240,7 +266,11 @@ async function initMap() {
   } catch { baseOk = false; }
   const start = store.get('sr.view', { c: [11.2, 47.05], z: 9 });
   map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: { compact: true }, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
-  map.on('load', () => { addLayers(); mapReady = true; applyLayers(); refreshRoutes(); if (!linkOpened) offerDraft(); });
+  map.once('style.load', () => { // nicht auf alle Kacheln der Hintergrundkarte warten
+    addLayers(); mapReady = true; applyLayers(); refreshRoutes(); if (!linkOpened) offerDraft();
+    if (rec) { setSel(rec.route); drawTrack(); }
+  });
+  map.on('dragstart', () => { follow = false; });
   map.on('moveend', () => { store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); });
   map.on('click', (e) => { if (replay) replay.tap(e.lngLat.toArray()); });
   map.on('click', 'shut', (e) => { if (mode === 'map' && !replay) { e.preventDefault(); shutInfo(e.features[0].properties.id); } });
@@ -316,25 +346,28 @@ function setTerrain(on) {
 /* Routen im Kartenausschnitt */
 let lastList = [], focus = null; // focus = {name, c:[lon,lat]}
 let refreshNo = 0;
+addEventListener('online', () => refreshRoutes());
 async function refreshRoutes() {
-  if (!mapReady || !PLACES) return;
+  if (!mapReady) return;
+  if (!PLACES) { await loadPlaces(); if (!PLACES) { if (mode === 'map' && !selected) renderSheet(); return; } }
   const no = ++refreshNo;
   const z = map.getZoom(), b = map.getBounds();
   const A = AREAS[area];
   if (z < 8 || A.soon) { map.getSource('routes').setData(fc([])); map.getSource('lifts').setData(fc([])); lastList = []; drawShut(); if (mode === 'map' && !selected) renderSheet(); return; }
   await loadBox(b.getWest() - 0.1, b.getSouth() - 0.1, b.getEast() + 0.1, b.getNorth() + 0.1);
+  if (isWalk() && !WAYS.long) loadWays('long').then((ok) => ok !== undefined && refreshRoutes()); // Weitwanderwege
   if (no !== refreshNo) return; // die Karte wurde inzwischen bewegt, der neuere Aufruf zählt
   const w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
   const feats = [], list = [];
   for (const r of ROUTES.values()) {
     if (!A.kinds.includes(r.kind) || r.b[2] < w || r.b[0] > e || r.b[3] < s || r.b[1] > n) continue;
     if (area === 'skitour' && tourKind !== 'all' && !!r.piste !== (tourKind === 'piste')) continue;
-    const fit = fitOf(r);
+    const fit = fitOf(r) || 'fit';
     const st = area === 'ski' ? openSt('run', r.id) : null; // null: für diese Gegend gibt es keine Meldungen
     const dim = st ? st === 'unknown' : showAll ? false : fit === 'hard';
     feats.push(lineF(r.ll, { id: r.id, col: area === 'ski' ? PISTE_COL[r.grade] : (fit === 'hard' ? '#6b7280' : GRADE_COL[r.grade]), dim, st }));
     for (const x of r.extra) feats.push(lineF(x, { id: r.id, col: (area === 'ski' ? PISTE_COL : GRADE_COL)[r.grade], dim, st }));
-    if (inList(r)) list.push(r);
+    if (inList(r) && !r.area) list.push(r);
   }
   map.getSource('routes').setData(fc(feats));
   const lifts = [];
@@ -345,7 +378,7 @@ async function refreshRoutes() {
 }
 
 /* ---------- Oberfläche ---------- */
-let mode = 'map', selected = null, showAll = false;
+let mode = 'map', selected = null, showAll = false, follow = true; // follow: Karte läuft bei der Aufnahme mit, bis jemand sie verschiebt
 const TABS = [
   ['map', '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>'],
   ['log', '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zM5 17a3 3 0 0 1 3-3h11M9 8h6"/>'],
@@ -354,7 +387,8 @@ const TABS = [
   ['profile', '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'],
 ];
 function renderTabs() {
-  $('tabs').innerHTML = TABS.map(([k, ic]) => `<button data-t="${k}" class="${k === 'rec' ? 'rec' : ''}" aria-selected="${k === tabNow}"><svg viewBox="0 0 24 24">${ic}</svg><span>${t('tab_' + k)}</span></button>`).join('');
+  const have = $('tabs').children; if (have.length && $('tabs').dataset.l === lang) { for (const b of have) b.setAttribute('aria-selected', b.dataset.t === tabNow); return; } // Fokus der Tastatur bleibt stehen
+  $('tabs').dataset.l = lang; $('tabs').innerHTML = TABS.map(([k, ic]) => `<button data-t="${k}" class="${k === 'rec' ? 'rec' : ''}" aria-selected="${k === tabNow}"><svg viewBox="0 0 24 24">${ic}</svg><span>${t('tab_' + k)}</span></button>`).join('');
 }
 let tabNow = 'map';
 function showTab(k) {
@@ -364,7 +398,7 @@ function showTab(k) {
   const onMap = k === 'map' || k === 'rec';
   $('sheet').hidden = !onMap; $('topbar').hidden = !onMap || k === 'rec'; $('mapctl').hidden = !onMap;
   if (k === 'map') { mode = 'map'; renderSheet(); }
-  if (k === 'rec') { mode = 'rec'; renderRec(); }
+  if (k === 'rec') { mode = 'rec'; follow = true; renderRec(); }
   if (k === 'log') renderLog();
   if (k === 'safe') renderSafe();
   if (k === 'profile') renderProfile();
@@ -379,7 +413,7 @@ function goOther(hash = '') { if (rec) return toast(t('recNote')); location.href
 $('areas').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.app) return goOther();
-  setArea(b.dataset.a); selected = null; setSel(null);
+  setArea(b.dataset.a); selected = null; setSel(null); closeSearch();
   renderSheet(); refreshRoutes();
 });
 
@@ -394,9 +428,20 @@ function setSheet(s) { sheet.dataset.s = String(s); }
 })();
 function sheetPad() { return innerWidth >= 900 ? { top: 130, bottom: 40, left: 440, right: 70 } : { top: 140, bottom: sheet.getBoundingClientRect().height + 20, left: 30, right: 70 }; }
 
-function gradeBadge(r) { return `<span class="grade ${r.kind === 'p' ? 'p' : 'g'}${r.grade}" title="${esc(t('grade' + r.grade))}">${r.grade}</span>`; }
-function fitTag(r) { const f = fitOf(r), no = lawStopped(r); return `<span class="tag ${no ? 'hard' : f}"${ROUTES.has(r.id) ? ` data-fit="${r.id}"` : ''}>${t(no ? 'lawTag' : 'fit_' + f)}</span>`; } // bei Abraten kein grünes „passt zu dir“
-const title = (r) => r.name || r.ref || (r.from && r.to ? `${r.from} – ${r.to}` : t('unnamed'));
+function gradeBadge(r) { if (r.noGrade || r.noAlt) return `<span class="grade gx" title="${esc(t('noGrade'))}">?</span>`; return `<span class="grade ${r.kind === 'p' ? 'p' : 'g'}${r.grade}" title="${esc(t('grade' + r.grade))}">${r.grade}</span>`; }
+function fitTag(r) { if (!fitOf(r)) return `<span class="tag">${t(r.circuit ? 'withLifts' : 'noGrade')}</span>`; if (r.noGrade) return `<span class="tag up">${t('noGrade')}</span>`; const f = fitOf(r), no = lawStopped(r); return `<span class="tag ${no ? 'hard' : f}"${ROUTES.has(r.id) ? ` data-fit="${r.id}"` : ''}>${t(no ? 'lawTag' : 'fit_' + f)}</span>`; } // bei Abraten kein grünes „passt zu dir“
+const title = (r) => (r.name || '').replace(/\s*[-–]?\s*fixme/i, '') || r.ref || (r.from && r.to ? `${r.from} – ${r.to}` : t(r.kind === 'p' ? 'unnamedRun' : 'unnamed'));
+/* Strecke und Höhenmeter für Liste und Aufnahme: Pisten gehen bergab */
+const sizeOf = (r) => `${fmtDist(r.area ? r.len / 2 : r.len)}${r.noAlt || r.circuit ? '' : r.kind === 'p' && !r.plan ? ` · ↓ ${fmtN(r.drop)} m` : ` · ↑ ${fmtN(r.gain)} m`}`;
+/* Pisten bestehen oft aus vielen Abschnitten mit gleichem Namen: in der Liste nur der erste, die übrigen gezählt */
+function onePerName(list) {
+  if (area !== 'ski' && !isWalk()) return list;
+  const seen = new Map();
+  return list.filter((x) => {
+    const r = x.r, k = area === 'ski' ? `${title(r)}|${r.grade}` : r.name || r.ref ? `${title(r)}|${r.grade}|${Math.round(r.len / 500)}` : r.id, y = seen.get(k);
+    if (y) { y.same = (y.same || 0) + 1; return false; } seen.set(k, x); return true;
+  });
+}
 
 function renderSheet() {
   if (mode !== 'map') return;
@@ -404,34 +449,37 @@ function renderSheet() {
   const A = AREAS[area], body = $('sheetBody');
   if (A.soon) { body.innerHTML = `<div class="stack"><h2>${A.em} ${t('area_' + area)}</h2><p class="mut">${t('climbSoon')}</p></div>`; return; }
   const z = mapReady ? map.getZoom() : 0;
+  const b = mapReady && z >= 8 ? map.getBounds() : null, gap = mapReady && (!PLACES || (b && boxMissing(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()))); // nicht alles geladen
+  const retry = gap ? `<div class="warn">${t('notLoaded')} <button class="btn alt" id="sRetry">${t('retry')}</button></div>` : '';
+  const bindRetry = () => { if ($('sRetry')) $('sRetry').onclick = () => { toast(t('shareLoading')); refreshRoutes().then(hideToast); }; };
   if (z < 8 || !lastList.length) {
-    body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2>${z < 8 ? '' : lawForList(focus ? focus.c : map.getCenter().toArray())}<p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>
+    body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2>${retry}${z < 8 ? '' : lawForList(focus ? focus.c : map.getCenter().toArray())}${gap ? '' : `<p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>`}
       <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${z < 8 ? '' : tourKindBar()}${planTeaser()}</div>`;
-    bindTeaser(); bindTourKind(body);
+    bindTeaser(); bindTourKind(body); bindRetry();
     $('sLoc').onclick = () => locate(true); $('sSearch').onclick = () => { $('q').focus(); };
     return;
   }
   const c = focus ? focus.c : map.getCenter().toArray();
   let list = lastList.map((r) => ({ r, d: nearestOnLine(c, r.ll).d, f: fitOf(r) }));
   if (focus) list = list.filter((x) => x.d < 15000);
-  const order = { fit: 0, up: 1, hard: 2 };
+  const order = { fit: 0, up: 1, hard: 2, null: 3 };
   const shut = (x) => (area === 'ski' && openSt('run', x.r.id) === 'closed' ? 1 : 0);
   list.sort((a, b) => shut(a) - shut(b) || order[a.f] - order[b.f] || (b.r.name ? 1 : 0) - (a.r.name ? 1 : 0) || a.d - b.d);
-  list = onePerGroup(list);
-  const nFit = list.filter((x) => x.f !== 'hard').length;
+  list = onePerName(onePerGroup(list));
+  const nFit = list.filter((x) => x.f === 'fit').length;
   const shown = (showAll ? list : list.filter((x) => x.f !== 'hard')).slice(0, 80);
-  const head = focus ? t('toursAround', { n: fmtN(list.length), p: esc(focus.name) }) : t('toursHere', { n: fmtN(list.length) });
+  const head = focus ? t(area === 'ski' ? 'runsAround' : 'toursAround', { n: fmtN(list.length), p: esc(focus.name) }) : t(area === 'ski' ? 'runsHere' : 'toursHere', { n: fmtN(list.length) });
   body.innerHTML = `<div class="stack">
-    <div class="row between"><h2>${head}</h2></div>
+    <div class="row between"><h2>${head}</h2></div>${retry}
     ${openForList()}
     ${lawForList(c)}
     ${planTeaser()}
     <p class="hint">${t('forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
     ${tourKindBar()}
-    <div class="list">${shown.map(({ r, d, more }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${twoWay(r) ? t('inTotal', { t: fmtDur(totalH(r) * 3600000) }) : fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
+    <div class="list">${shown.map(({ r, d, more, same }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${sizeOf(r)}${r.noAlt || r.circuit ? '' : ' · ' + (twoWay(r) ? t('inTotal', { t: fmtDur(totalH(r) * 3600000) }) : fmtDur(expectedH(r) * 3600000))}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${same ? ` <span class="tag">${t('moreParts', { n: same })}</span>` : ''}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
     <p class="hint">${t('dataNote')}</p></div>`;
-  bindTeaser(); bindTourKind(body);
+  bindTeaser(); bindTourKind(body); bindRetry();
   body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
   body.querySelectorAll('.ritem').forEach((b) => (b.onclick = () => openRoute(b.dataset.id)));
 }
@@ -443,27 +491,31 @@ function setSel(r) {
 }
 function fitRoute(r, opts = {}) {
   const b = new maplibregl.LngLatBounds(); [r.ll, ...(r.extra || [])].forEach((l) => l.forEach((p) => b.extend(p)));
-  map.fitBounds(b, { padding: sheetPad(), maxZoom: 14, duration: 800, ...opts });
+  const pad = sheetPad(), keep = map.getPadding(); for (const k in pad) pad[k] = Math.max(0, pad[k] - (keep[k] || 0)); // die Karte rechnet ihren eigenen Rand dazu
+  map.fitBounds(b, { padding: pad, maxZoom: 14, duration: 800, ...opts });
 }
 function openRoute(id) {
   const r = ROUTES.get(id); if (!r) return;
-  selected = r; setSel(r); if (+sheet.dataset.s === 0) setSheet(1);
-  renderDetail(); fitRoute(r);
+  selected = r; setSel(r); setSheet(1);
+  renderDetail(); $('sheetBody').scrollTop = 0; fitRoute(r);
 }
+/* Navigation starten. Eine laufende Aufnahme bleibt bei ihrer Route. */
+function startNav(r) { if (rec) { toast(t('navBusy')); return false; } navRoute = r; showTab('rec'); return true; }
 function renderDetail() {
   if (selected.plan) return renderPlan();
   const r = selected, body = $('sheetBody');
   const exp = expectedH(r), base = expectedH(r, area, false);
   body.innerHTML = `<div class="stack">
-    <div class="row" style="flex-wrap:nowrap;gap:12px">${gradeBadge(r)}<div style="flex:1;min-width:0"><h2>${esc(title(r))}</h2><div class="row small mut">${t('area_' + area)} · ${t('grade' + r.grade)} ${fitTag(r)}</div></div><button class="icon" id="dClose" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
+    <div class="row" style="flex-wrap:nowrap;gap:12px">${gradeBadge(r)}<div style="flex:1;min-width:0"><h2>${esc(title(r))}</h2><div class="row small mut">${t('area_' + area)}${r.noGrade || r.noAlt ? '' : ' · ' + t('grade' + r.grade)} ${fitTag(r)}</div></div><button class="icon" id="dClose" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
     <div class="stats">
-      <div class="stat"><b>${fmtDist(r.len)}</b><span>${t('length')}</span></div>
-      <div class="stat"><b class="upc">↑ ${fmtN(r.gain)} m</b><span>${t('ascent')}</span></div>
-      <div class="stat"><b>${fmtDur(exp * 3600000)}</b><span>${t(twoWay(r) ? 'timeUp' : 'timeForYou')}</span></div>
-      <div class="stat"><b>${fmtN(r.top)} m</b><span>${t('highest')}</span></div>
-      <div class="stat"><b id="steepV">${steepText(r)}</b><span>${t('steepest')}</span></div>
-      ${twoWay(r) ? `<div class="stat"><b>${fmtDur(totalH(r) * 3600000)}</b><span>${t(area === 'skitour' ? 'timeAllSki' : 'timeAllFoot')}</span></div>` : `<div class="stat"><b>${r.loop ? t('loop') : t('oneWay')}</b><span>${t('type')}</span></div>`}
+      <div class="stat"><b>${fmtDist(r.area ? r.len / 2 : r.len)}</b><span>${t('length')}</span></div>
+      ${r.noAlt || r.circuit ? '' : r.kind === 'p' ? `<div class="stat"><b class="dnc">↓ ${fmtN(r.drop)} m</b><span>${t('descent')}</span></div>` : `<div class="stat"><b class="upc">↑ ${fmtN(r.gain)} m</b><span>${t('ascent')}</span></div>`}
+      ${r.noAlt || r.circuit ? '' : `<div class="stat"><b>${fmtDur(exp * 3600000)}</b><span>${t(twoWay(r) ? 'timeUp' : 'timeForYou')}</span></div>`}
+      ${r.noAlt ? '' : `<div class="stat"><b>${fmtN(r.top)} m</b><span>${t('highest')}</span></div>
+      <div class="stat"><b id="steepV">${steepText(r)}</b><span>${t('steepest')}</span></div>`}
+      ${twoWay(r) ? `<div class="stat"><b>${fmtDur(totalH(r) * 3600000)}</b><span>${t(area === 'skitour' ? 'timeAllSki' : 'timeAllFoot')}</span></div>` : r.kind === 'p' ? '' : `<div class="stat"><b>${r.loop ? t('loop') : t('oneWay')}</b><span>${t('type')}</span></div>`}
     </div>
+    ${r.noAlt ? `<p class="warn">${t('noAlt')}</p>` : r.circuit ? `<p class="hint">${t('circuitNote')}</p>` : ''}
     ${r.kind === 's' || r.kind === 'n' ? `<p class="hint">${t('steepNote')}</p>` : ''}
     ${openForRoute(r)}
     ${lawForRoute(r)}
@@ -480,7 +532,7 @@ function renderDetail() {
     <p class="hint">${t('safetyShort')} · ${sourceLink(r)}</p></div>`;
   bindShare(r); bindTourInfo(body);
   $('dClose').onclick = () => { selected = null; setSel(null); renderSheet(); };
-  $('dNav').onclick = () => { navRoute = r; showTab('rec'); };
+  $('dNav').onclick = () => startNav(r);
   $('d3d').onclick = () => { if (!terrainOn) setTerrain(true); fitRoute(r, { pitch: 65, bearing: -20, maxZoom: 13.5, duration: 1600 }); };
   bindGpx(r);
   requestAnimationFrame(() => profileChart($('prof'), $('profInfo'), r));
@@ -514,75 +566,89 @@ function profileChart(cv, info, r) {
 addEventListener('themechange', () => { if ($('prof') && selected) profileChart($('prof'), $('profInfo'), selected); });
 
 /* ---------- Suche: Orte, Gipfel, Hütten, Routen ---------- */
-const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[-–'’.\s]+/g, ' ').trim(); // „franz senn“ findet „Franz-Senn-Hütte“
+const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/([aou])e/g, '$1').replace(/[-–'’.\s]+/g, ' ').trim(); // „franz senn“ findet „Franz-Senn-Hütte“
 let qTimer = null, qSeq = 0;
+function closeSearch() { clearTimeout(qTimer); qSeq++; lastGeo = []; $('qres').hidden = true; }
 $('q').addEventListener('input', () => {
   const q = $('q').value.trim(); $('qClear').hidden = !q;
-  clearTimeout(qTimer);
-  if (q.length < 2) { $('qres').hidden = true; return; }
+  closeSearch(); if (norm(q).length < 2) return;
   showResults(q, localResults(q), true);
   qTimer = setTimeout(() => geocode(q), 350);
 });
-$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = $('qres').querySelector('button'); b && b.click(); } if (e.key === 'Escape') $('qres').hidden = true; });
-$('qClear').onclick = () => { $('q').value = ''; $('qClear').hidden = true; $('qres').hidden = true; focus = null; renderSheet(); };
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = $('qres').querySelector('button'); b && b.click(); } if (e.key === 'Escape') closeSearch(); });
+$('qClear').onclick = () => { $('q').value = ''; $('qClear').hidden = true; closeSearch(); pin?.remove(); focus = null; renderSheet(); };
+const normRow = new WeakMap(); // Namen nur einmal umrechnen
 function localResults(q) {
-  const n = norm(q), res = [];
-  if (!PLACES) return res;
-  for (const [lon, lat, name, ele] of PLACES.huts) if (norm(name).includes(n)) { res.push({ type: 'hut', c: [lon, lat], name, sub: `${t('hut')}${ele ? ` · ${fmtN(ele)} m` : ''}` }); if (res.length >= 4) break; }
-  for (const [lon, lat, name, ele] of PLACES.peaks) if (norm(name).includes(n)) { res.push({ type: 'peak', c: [lon, lat], name, sub: `${t('peak')}${ele ? ` · ${fmtN(ele)} m` : ''}` }); if (res.length >= 8) break; }
-  const kinds = AREAS[area].kinds;
-  for (const [name, k, lon, lat, id, key] of PLACES.routes) if (kinds.includes(k) && norm(name).includes(n)) { res.push({ type: 'route', c: [lon, lat], name, id, key, sub: t('area_' + area) }); if (res.length >= 12) break; }
-  return res;
+  const n = norm(q); if (!PLACES || !n) return [];
+  const best = (rows, at, max) => {
+    const hit = [];
+    for (const r of rows) { let s = normRow.get(r); if (s === undefined) normRow.set(r, (s = norm(r[at]))); const i = s.indexOf(n); if (i >= 0) hit.push([s === n ? 0 : i === 0 ? 1 : s[i - 1] === ' ' ? 2 : 3, r]); }
+    return hit.sort((a, b) => a[0] - b[0]).slice(0, max).map((x) => x[1]); // sort ist stabil: hohe Gipfel bleiben vorn
+  };
+  const kinds = AREAS[area].kinds, spot = (type) => ([lon, lat, name, ele]) => ({ type, c: [lon, lat], name, sub: `${t(type)}${ele ? ` · ${fmtN(ele)} m` : ''}` });
+  const ski = area === 'ski' ? SKI_AREAS.filter((a) => [a[0], ...a[2].map((x) => x[0])].some((x) => norm(x).startsWith(n))).slice(0, 2).map(([name, c, st]) => ({ type: 'place', c, name, sub: [...new Set(st.map((x) => x[0]))].slice(0, 5).join(', ') })) : [];
+  return [...ski, ...best(PLACES.huts, 2, 4).map(spot('hut')), ...best(PLACES.peaks, 2, 4).map(spot('peak')),
+    ...best(PLACES.routes.filter((r) => kinds.includes(r[1])), 0, 4).map(([name, , lon, lat, id, key]) => ({ type: 'route', c: [lon, lat], name, id, key, sub: t('area_' + area) }))];
 }
-let lastGeo = [];
+let lastGeo = [], geoBad = false;
 async function geocode(q, quiet) {
-  const my = ++qSeq;
+  const my = ++qSeq; lastGeo = []; geoBad = false;
   try {
     const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=${lang}&viewbox=4.9,48.6,17.1,43.4&bounded=1&q=${encodeURIComponent(q)}`;
-    const r = await fetch(u, { headers: { Accept: 'application/json' } });
-    if (!r.ok || my !== qSeq) return;
+    const r = await fetch(u, { headers: { Accept: 'application/json' }, ...slow(9000) });
+    if (my !== qSeq) return; if (!r.ok) throw r.status;
     const js = await r.json();
     lastGeo = js.map((p) => ({ type: 'place', c: [Number(p.lon), Number(p.lat)], name: p.name || p.display_name.split(',')[0], sub: p.display_name.split(',').slice(1, 3).join(',').trim() }));
-  } catch { lastGeo = []; }
+  } catch { lastGeo = []; geoBad = my === qSeq; }
   if (!quiet && my === qSeq && $('q').value.trim() === q) showResults(q, localResults(q), false);
 }
 function showResults(q, local, pending) {
-  const all = [...lastGeo.filter((g) => !local.some((l) => norm(l.name) === norm(g.name))), ...local];
+  const all = [...lastGeo.filter((g) => !local.some((l) => norm(l.name) === norm(g.name) && hav(l.c, g.c) < 1500)), ...local];
+  const here = me || (mapReady ? map.getCenter().toArray() : null), twin = new Map(); for (const r of all) twin.set(norm(r.name), (twin.get(norm(r.name)) || 0) + 1);
+  const far = (r) => (here && twin.get(norm(r.name)) > 1 ? ` · ${t('away', { d: fmtDist(hav(here, r.c)) })}` : ''); // gleiche Namen unterscheiden
   const ic = { place: '📍', hut: '🏠', peak: '⛰️', route: '〰️' };
   $('qres').hidden = false;
-  $('qres').innerHTML = all.length ? all.slice(0, 14).map((r, i) => `<button data-i="${i}"><span class="ic">${ic[r.type]}</span><span><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></span></button>`).join('') : `<p class="note">${pending ? t('searching') : t('noResults')}</p>`;
+  $('qres').innerHTML = all.length ? all.slice(0, 14).map((r, i) => `<button data-i="${i}"><span class="ic">${ic[r.type]}</span><span><b>${esc(r.name)}</b><small>${esc((r.sub || '') + far(r))}</small></span></button>`).join('') + (geoBad && !pending ? `<p class="note">${t('searchBad')}</p>` : '') : `<p class="note">${t(pending ? 'searching' : !PLACES ? 'notLoaded' : geoBad ? 'searchBad' : 'noResults')}</p>`;
   $('qres').onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    const r = all[Number(b.dataset.i)]; $('qres').hidden = true; $('q').value = r.name; $('q').blur(); lastGeo = [];
-    if (r.type === 'route') { await loadChunk(r.key); focus = null; openRoute(r.id); return; }
+    const r = all[Number(b.dataset.i)]; closeSearch(); $('q').value = r.name; $('q').blur();
+    if (r.type === 'route') {
+      await loadChunk(r.key); if (mode !== 'map') return; // inzwischen woanders
+      if (!ROUTES.has(r.id)) return toast(t('notLoaded')); focus = null; openRoute(r.id); return;
+    }
     goTo(r.name, r.c);
   };
 }
 async function goTo(name, c) {
-  focus = { name, c }; selected = null; setSel(null); setSheet(1);
+  const at = (focus = { name, c }); selected = null; setSel(null); setSheet(1);
   await loadBox(c[0] - 0.25, c[1] - 0.2, c[0] + 0.25, c[1] + 0.2);
+  if (!map || mode !== 'map' || focus !== at) return;
   map.flyTo({ center: c, zoom: 11.3, padding: sheetPad(), duration: 1200 });
   placePin(c);
 }
 let pin = null;
 function placePin(c) { if (!pin) { const el = document.createElement('div'); el.className = 'mk-pin'; el.textContent = '📍'; pin = new maplibregl.Marker({ element: el, anchor: 'bottom' }); } pin.setLngLat(c).addTo(map); }
-document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#topbar')) $('qres').hidden = true; if (!e.target.closest('#layerMenu,#bLayers')) $('layerMenu').hidden = true; });
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#topbar')) closeSearch(); if (!e.target.closest('#layerMenu,#bLayers')) $('layerMenu').hidden = true; });
 
 /* ---------- Standort ---------- */
 let me = null, meMarker = null;
+const inAlps = (c) => c[0] > 3.6 && c[0] < 18.4 && c[1] > 42.9 && c[1] < 49.1;
 function showMe(c, acc) {
-  me = c;
+  me = c; if (!map) return;
   if (!meMarker) { const el = document.createElement('div'); el.className = 'mk-me'; meMarker = new maplibregl.Marker({ element: el }); }
   meMarker.setLngLat(c).addTo(map);
 }
 function locate(fly) {
+  if (rec) { follow = true; if (mapReady && me) map.easeTo({ center: me, padding: sheetPad(), duration: 500 }); return; } // Aufnahme läuft: nur die Karte wieder mitführen
   if (!('geolocation' in navigator)) return toast(t('noGeo'));
-  toast(t('locating'));
+  const was = selected; toast(t('locating'), 16000);
   navigator.geolocation.getCurrentPosition((p) => {
     const c = [p.coords.longitude, p.coords.latitude]; showMe(c, p.coords.accuracy);
-    profile.geo = 'granted'; saveProfile();
-    if (fly) { focus = { name: t('yourLocation'), c }; selected = null; setSel(null); map.flyTo({ center: c, zoom: 11.5, padding: sheetPad() }); }
-    hideToast();
+    profile.geo = 'granted'; saveProfile(); if (tabNow === 'profile') renderProfile();
+    hideToast(); if (!fly || mode !== 'map' || replay || selected !== was) return; // inzwischen etwas anderes geöffnet
+    if (!inAlps(c)) return toast(t('geoFar'), 7000);
+    focus = { name: t('yourLocation'), c }; selected = null; setSel(null); renderSheet();
+    const go = () => map.flyTo({ center: c, zoom: 11.5, bearing: 0, padding: sheetPad() }); if (mapReady) go(); else setTimeout(() => mapReady && go(), 6000);
   }, (err) => { profile.geo = err.code === 1 ? 'denied' : profile.geo; saveProfile(); toast(err.code === 1 ? t('geoDenied') : t('geoFail')); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
 }
 $('bLocate').onclick = () => locate(true);
@@ -602,61 +668,74 @@ $('bLayers').onclick = () => {
 let navRoute = null, rec = null, watchId = null, wakeLock = null, simTimer = null;
 function newRec(simulated) {
   return { area, route: navRoute, sim: simulated, t0: Date.now(), pts: [], dist: 0, up: 0, down: 0, ref: null, lastT: null, kf: null,
-    seen: null, offSince: null, maxIdx: 0, dropped: 0, lastHz: null, done: false };
+    seen: null, offSince: null, got: {}, dropped: 0, lastHz: null, done: false };
 }
+/* Nur ein Fenster nimmt auf, sonst überschreiben sich die Sicherungen */
+let recLock = null;
+const lockRec = () => (!navigator.locks ? Promise.resolve(true) : new Promise((ok) => navigator.locks.request(appKey('rec'), { ifAvailable: true }, (l) => { ok(!!l); return l ? new Promise((free) => (recLock = free)) : null; }).catch(() => ok(true))));
+const freeRec = () => { recLock?.(); recLock = null; };
+/* Teil der Route, der wirklich gegangen wurde (0 bis 1), in Stücken von 50 m */
+const GOT = 50, doneOf = (r) => Math.min(1, Object.keys(r.got || {}).length / Math.max(1, Math.ceil(r.route.dist.at(-1) / GOT)));
+function drawTrack() { if (mapReady && rec) map.getSource('track').setData(fc(rec.pts.length > 1 ? [lineF(rec.pts.map((q) => q.c))] : [])); }
 function renderRec() {
-  const body = $('sheetBody'); setSheet(rec ? 1 : 1);
+  const body = $('sheetBody'); setSheet(1); body.scrollTop = 0;
   const r = navRoute;
   if (!rec) {
     body.innerHTML = `<div class="stack">
       <h2>${t('recTitle')}</h2>
-      <div class="seg" id="recArea">${areasOf(APP, false).map(([k, a]) => `<button data-a="${k}" aria-pressed="${k === area}">${a.em}</button>`).join('')}</div>
+      <div class="seg" id="recArea">${areasOf(APP, false).map(([k, a]) => `<button data-a="${k}" aria-pressed="${k === area}" aria-label="${t('area_' + k)}">${a.em}</button>`).join('')}</div>
       <p class="mut">${t('area_' + area)}${r ? ' · ' + esc(title(r)) : ' · ' + t('freeRec')}</p>
-      ${r ? `<div class="row small mut">${gradeBadge(r)} ${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${t('plan')} ${fmtDur(expectedH(r) * 3600000)}</div>` : `<p class="hint">${t('pickRouteHint')}</p>`}
+      ${r ? `<div class="row small mut">${gradeBadge(r)} ${r.plan === 'ski' ? fmtDist(r.len) : sizeOf(r)} · ${t('plan')} ${fmtDur(expectedH(r) * 3600000)}</div>` : `<p class="hint">${t('pickRouteHint')}</p>`}
       <button class="btn wide" id="rStart">● ${t('startRec')}</button>
       ${r ? `<button class="btn alt wide" id="rSim">${t('simulate')}</button>` : ''}
       ${r ? `<button class="btn alt wide" id="rNoRoute">${t('withoutRoute')}</button>` : ''}
-      <p class="hint">${t('recNote')}</p></div>`;
+      <p class="hint">${t('screenOn')}</p></div>`;
     $('recArea').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setArea(b.dataset.a); renderRec(); refreshRoutes(); };
     $('rStart').onclick = () => startRec(false);
     if (r) { $('rSim').onclick = () => startRec(true); $('rNoRoute').onclick = () => { navRoute = null; selected = null; setSel(null); renderRec(); }; setSel(r); fitRoute(r); }
     return;
   }
+  setSel(rec.route); drawTrack();
   const ski = rec.area === 'ski', tile = (id, k, c = '') => `<div class="stat"><b id="${id}" class="${c}">–</b><span>${t(k)}</span></div>`;
   body.innerHTML = `<div class="stack">
     <div class="row between"><h3>${t('area_' + rec.area)}${rec.route ? ' · ' + esc(title(rec.route)) : ''}</h3><span class="tag" id="gpsTag">GPS</span></div>
     <div class="card small" id="pauseNow" hidden></div>
     <div class="stats big">${tile('vS', 'speedKmh')}${tile('vT', 'duration')}${tile('vA', 'altitude')}</div>
+    <div class="row"><button class="btn red" id="rStop" style="flex:1">■ ${t('stopSave')}</button><button class="btn alt" id="rHz">⚠ ${t('reportHazard')}</button></div>
     <div class="stats">${tile('vMax', 'topSpeed')}${ski ? tile('vRuns', 'runs') : tile('vD', 'distance')}${tile('vPause', 'planPause')}${rec.route ? tile('vRem', 'toGoal') + tile('vEta', 'planVsYou') : ''}</div>
     <details class="more"><summary>${t('allNumbers')}</summary><div class="stats">${ski ? tile('vD', 'distance') : ''}${tile('vU', 'ascent', 'upc')}${tile('vDn', 'descent', 'dnc')}
       ${ski ? tile('vLifts', 'lifts') + tile('vAvg', 'avgRun') + tile('vLiftV', 'avgLift') + tile('vRunT', 'timeRuns') + tile('vLiftT', 'timeLifts') : tile('vAvg', 'avgSpeed')}</div></details>
-    <div class="row"><button class="btn red" id="rStop" style="flex:1">■ ${t('stopSave')}</button><button class="btn alt" id="rHz">⚠ ${t('reportHazard')}</button></div>
     <p class="hint">${rec.sim ? t('simRunning') : t('screenOn')}</p></div>`;
   $('rStop').onclick = stopRec; $('rHz').onclick = reportHazard;
   updateRecView();
 }
 /* Laufende Aufnahme sichern: Handys beenden Seiten im Hintergrund, ohne dass die App es merkt */
-let savedAt = 0;
+let savedAt = 0, draftBad = false;
 function saveDraft(force) {
   if (!rec || rec.sim || !rec.pts.length || (!force && Date.now() - savedAt < 15000)) return;
   savedAt = Date.now();
   const last = rec.pts.length - 1, peak = live?.rec === rec ? live.peak : 0;
-  const pts = rec.pts.filter((p, i) => i === 0 || i === last || i % 3 === 0 || Math.abs(i - peak) <= 2); // jeder dritte Punkt reicht zum Wiederherstellen, das Höchsttempo bleibt genau
-  store.set(appKey('rec'), { ...rec, route: null, pts });
+  const thin = rec.thin || 0; // so viele Punkte kamen schon ausgedünnt aus einer früheren Sicherung
+  const pts = rec.pts.filter((p, i) => i < thin || i === 0 || i === last || i % 3 === 0 || Math.abs(i - peak) <= 2); // jeder dritte Punkt reicht zum Wiederherstellen, das Höchsttempo bleibt genau
+  const d = { ...rec, route: null, pts }; if (store.set(appKey('rec'), d)) { draftBad = false; return; }
+  const T = readTours(); // Speicher voll: Linien alter Touren gröber machen
+  while (thinOldest(T, 0)) if (store.set('sr.tours', T) && store.set(appKey('rec'), d)) return;
+  if (!draftBad) { draftBad = true; toast(t('draftFull'), 9000); }
 }
 function clearDraft() { store.del(appKey('rec')); store.del(appKey('recRoute')); }
 async function keepAwake() { try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveDraft(true);
-  else if (rec) keepAwake(); // der Browser gibt die Bildschirmsperre beim Wechseln der App frei
+  else if (rec) { keepAwake(); if (!rec.sim && Date.now() - (rec.fixAt || 0) > 10000) startWatch(); } // der Browser gibt die Bildschirmsperre beim Wechseln der App frei, das GPS schläft manchmal ein
 });
 addEventListener('pagehide', () => saveDraft(true));
-function offerDraft() {
+async function offerDraft() {
   const d = store.get(appKey('rec'), null); if (!d || rec) return;
+  if (!(await lockRec())) return; freeRec(); // die Aufnahme läuft gerade in einem anderen Fenster
   if (!(d.pts?.length > 1)) return clearDraft();
   openDialog(`<h2>${t('recBroken')}</h2><p class="mut">${t('recBrokenText', { d: fmtDate(d.t0), k: fmtDist(d.dist), u: fmtN(Math.round(d.up)) })}</p>
     <button class="btn wide" id="dResume">${t('recResume')}</button><button class="btn alt wide" id="dKeep">${t('recKeep')}</button><button class="btn alt wide" id="dDrop">${t('recDrop')}</button>`);
-  const restore = () => { closeDialog(); d.route = store.get(appKey('recRoute'), null); d.kf = null; return d; };
+  const restore = () => { closeDialog(); d.route = store.get(appKey('recRoute'), null); d.kf = null; d.thin = d.pts.length; return d; };
   $('dResume').onclick = () => { const r = restore(); navRoute = r.route; showTab('rec'); startRec(false, r); };
   $('dKeep').onclick = () => finishRec(restore());
   let armed = false; $('dDrop').onclick = () => { if (armed) { clearDraft(); return closeDialog(); } armed = true; $('dDrop').textContent = t('recDropSure'); };
@@ -665,21 +744,41 @@ async function startRec(simulated, resumed) {
   if (!simulated && !('geolocation' in navigator)) return toast(t('noGeo'));
   if (!simulated && !resumed && store.get(appKey('rec'), null)?.pts?.length > 1) return offerDraft(); // erst die alte Aufnahme klären
   if (!simulated && !resumed && (!(await shutGate(navRoute)) || !(await lawGate(navRoute)) || rec)) return;
-  rec = resumed || newRec(simulated); savedAt = 0;
+  if (!simulated && !(await lockRec())) return toast(t('recOther'), 7000);
+  if (rec) return;
+  rec = resumed || newRec(simulated); savedAt = 0; draftBad = false; follow = true; live = null; rec.watchAt = Date.now(); rec.fixAt = rec.okAt = null; rec.denied = false;
   if (!simulated && !resumed) { clearDraft(); if (rec.route) store.set(appKey('recRoute'), rec.route); }
   document.body.classList.add('recording');
-  map.getSource('track').setData(fc(rec.pts.length > 1 ? [lineF(rec.pts.map((q) => q.c))] : []));
-  if (rec.route) setSel(rec.route);
-  renderRec(); setSheet(1); $('sheetBody').scrollTop = 0;
+  if (tabNow === 'rec') renderRec(); // die Aufnahme läuft auch, wenn die Karte noch lädt
+  drawTrack();
+  if (simulated) startSim(); else startWatch();
+  if (rec.route && !resumed && mapReady) map.flyTo({ center: rec.route.ll[0], zoom: 14.5, pitch: terrainOn ? 55 : 0, padding: sheetPad() });
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {}); // Touren sollen nicht vom Browser aufgeräumt werden
   await keepAwake();
-  if (!rec) return;
-  if (simulated) startSim();
-  else watchId = navigator.geolocation.watchPosition(onPos, (e) => { if (e.code === 1) { toast(t('geoDenied')); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
-  if (rec.route && !resumed) map.flyTo({ center: rec.route.ll[0], zoom: 14.5, pitch: terrainOn ? 55 : 0, padding: sheetPad() });
+}
+function startWatch() {
+  if (!rec || rec.sim) return;
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  rec.watchAt = Date.now();
+  watchId = navigator.geolocation.watchPosition(onPos, (e) => { if (rec) { if (e.code === 1) rec.denied = true; gpsCheck(); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+}
+/* Kommt noch GPS an? Sonst steht es groß da, statt dass alte Zahlen stehen bleiben. */
+function gpsCheck() {
+  if (!rec || rec.sim) return true;
+  const now = Date.now(), lost = now - Math.max(rec.fixAt || 0, rec.watchAt) > 25000, rough = !lost && now - Math.max(rec.okAt || 0, rec.watchAt) > 40000;
+  const bad = rec.denied ? 'geoDenied' : lost ? 'gpsLost' : rough ? 'gpsRough' : null, tag = $('gpsTag'), ban = $('banner');
+  if (bad && tag && !rough) { tag.textContent = t('noGps'); tag.className = 'tag hard'; }
+  if (bad === (rec.gpsBad || null)) return !bad;
+  rec.gpsBad = bad;
+  if (!bad) { ban.hidden = true; return true; }
+  ban.hidden = false; ban.className = 'banner bad'; ban.innerHTML = `${esc(t(bad))} <button class="btn alt" id="gpsAgain">${t('gpsAgain')}</button>`;
+  $('gpsAgain').onclick = () => { rec.denied = false; startWatch(); rec.gpsBad = null; ban.hidden = true; toast(t('locating')); };
+  if (bad !== 'gpsRough') alarmBeep();
+  return false;
 }
 function startSim() { // simulierte Bewegung entlang der Route, zum Ausprobieren zu Hause
   const r = rec.route, d = r.dist; let s = 0, tSim = 0; const t0 = Date.now();
-  const v = () => (r.planH ? r.len / (r.planH * 3600) : rec.area === 'ski' ? 9 : rec.area === 'trail' ? 2.6 : 1.1); // m/s, geplante Runden im Plantempo
+  const v = () => r.len / Math.max(60, plannedMs(r, rec.area) / 1000); // m/s, im Plantempo
   const fast = r.planH ? 60 : 12; // so viel schneller als in echt
   simTimer = setInterval(() => {
     const step = 2; tSim += step; s += v() * step * (0.85 + Math.random() * 0.3) * fast;
@@ -692,51 +791,84 @@ function startSim() { // simulierte Bewegung entlang der Route, zum Ausprobieren
     if (!simTimer) setTimeout(() => toast(t('simDone')), 300);
   }, 120);
 }
-async function onPos(p, knownAlt) {
+/* Punkte der Reihe nach verarbeiten: auf die Höhe eines Punkts wird kurz gewartet, der nächste kann schon da sein */
+let posQueue = Promise.resolve();
+function onPos(p, knownAlt) { return (posQueue = posQueue.then(() => takePos(p, knownAlt)).catch((e) => console.error(e))); }
+let demWait = 0; // bis dahin nicht auf das Höhenmodell warten (Netz zu langsam)
+async function groundAt(c) {
+  let tm; const late = new Promise((ok) => { tm = setTimeout(() => ok(null), Date.now() < demWait ? 20 : 1500); });
+  const v = await Promise.race([elevAt(c[0], c[1]).catch(() => NaN), late]); clearTimeout(tm);
+  if (v === null) { if (Date.now() >= demWait) demWait = Date.now() + 60000; return null; }
+  return Number.isFinite(v) ? v : null;
+}
+async function takePos(p, knownAlt) {
   if (!rec) return;
+  const mine = rec; rec.fixAt = Date.now(); rec.denied = false;
   const c = p.coords, acc = c.accuracy || 50, ts = p.timestamp || Date.now();
   const tag = $('gpsTag'); if (tag) { tag.textContent = `GPS ±${Math.round(acc)} m`; tag.className = 'tag ' + (acc <= 10 ? 'fit' : acc <= 25 ? 'up' : 'hard'); }
   const at = rec.pts.at(-1); // auch ungenaue Messungen zeigen, dass die Person noch am selben Ort ist
   if (at && hav(at.c, [c.longitude, c.latitude]) < Math.max(40, Math.min(acc, 150))) rec.seen = ts;
-  if (acc > 35) { rec.dropped++; return; }
+  if (acc > 35) { rec.dropped++; gpsCheck(); return; }
+  rec.okAt = Date.now(); gpsCheck();
   // einfacher Kalman-Filter für Position
   const z = [c.longitude, c.latitude];
   if (!rec.kf) rec.kf = { x: z, P: acc * acc, t: ts };
   else {
     const dt = Math.max(0.5, (ts - rec.kf.t) / 1000), q = 3 * dt * 3;
     const P = rec.kf.P + q * q, K = P / (P + acc * acc);
-    const jump = hav(rec.kf.x, z) / dt; if (jump > (rec.area === 'ski' ? 45 : 15)) { rec.dropped++; return; }
+    const jump = hav(rec.kf.x, z) / dt; if (jump > (rec.area === 'ski' || rec.area === 'skitour' ? 45 : 15) && (rec.jumps = (rec.jumps || 0) + 1) < 5) { rec.dropped++; return; } // mehrmals hintereinander: die alte Stelle war falsch
+    rec.jumps = 0;
     rec.kf = { x: [rec.kf.x[0] + K * (z[0] - rec.kf.x[0]), rec.kf.x[1] + K * (z[1] - rec.kf.x[1])], P: (1 - K) * P, t: ts };
   }
   const pos = rec.kf.x;
-  let alt = knownAlt;
-  if (alt === undefined) { const dem = await elevAt(pos[0], pos[1]); alt = Number.isFinite(dem) ? dem : c.altitude; }
-  if (!rec) return;
+  let alt = knownAlt, own = false; // own: Höhe vom Handy, wird am Ende möglichst durch das Höhenmodell ersetzt
+  if (alt === undefined) { alt = await groundAt(pos); if (alt === null) { own = true; alt = Number.isFinite(c.altitude) ? c.altitude : NaN; } }
+  if (rec !== mine) return;
   const prev = rec.pts.at(-1);
   if (prev) {
     const dd = hav(prev.c, pos), dt = (ts - prev.t) / 1000;
-    const own = Number.isFinite(c.speed) && c.speed >= 0; rec.speed = own ? c.speed : dt > 0 ? dd / dt : 0;
+    rec.speed = Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : dt > 0 ? dd / dt : 0;
     if (dd < 2 && dt < 20) return;
-    rec.dist += dd;
-  }
-  if (Number.isFinite(alt)) {
+    if (dt <= 0) return;
+    const far = hav(rec.mark || prev.c, pos); if (far >= Math.max(8, Math.min(acc, 20))) { rec.dist += far; rec.mark = pos; } // Wackeln im Stehen ist keine Strecke
+  } else rec.mark = pos;
+  if (Number.isFinite(alt) && !own) {
     if (rec.ref === null) rec.ref = alt;
     if (alt - rec.ref >= 4) { rec.up += alt - rec.ref; rec.ref = alt; } else if (rec.ref - alt >= 4) { rec.down += rec.ref - alt; rec.ref = alt; }
   }
-  rec.pts.push({ c: pos, t: ts, a: Number.isFinite(alt) ? Math.round(alt) : null, ...(Number.isFinite(c.speed) && c.speed >= 0 && { v: +c.speed.toFixed(2) }) }); // v: Tempo, vom Handy gemessen
+  rec.pts.push({ c: pos, t: ts, a: Number.isFinite(alt) && !own ? Math.round(alt) : null, ...(own && Number.isFinite(alt) && { g: Math.round(alt) }), ...(Number.isFinite(c.speed) && c.speed >= 0 && { v: +c.speed.toFixed(2) }) }); // v: Tempo, vom Handy gemessen
   rec.alt = alt;
   saveDraft();
   showMe(pos, acc);
-  map.getSource('track').setData(fc([lineF(rec.pts.map((q) => q.c))]));
-  if (rec.route) navStep(pos, acc);
+  if (rec.route) navStep(pos, acc, ts);
   hazardStep(pos); lawStep();
-  const vp = map.project(pos), sz = map.getCanvas().getBoundingClientRect(), pad = sheetPad();
-  if (vp.x < 40 || vp.x > sz.width - 40 || vp.y < pad.top || vp.y > sz.height - pad.bottom) map.easeTo({ center: pos, padding: pad, duration: 500 });
+  if (mapReady) {
+    drawTrack();
+    if (follow && mode === 'rec') {
+      const vp = map.project(pos), sz = map.getCanvas().getBoundingClientRect(), pad = sheetPad();
+      if (vp.x < 40 || vp.x > sz.width - 40 || vp.y < pad.top || vp.y > sz.height - pad.bottom) map.easeTo({ center: pos, padding: pad, duration: 500 });
+    }
+  }
   updateRecView();
+}
+/* Fehlende Höhen nachtragen, wenn das Höhenmodell unterwegs nicht geladen war */
+async function fillAlts(pts) {
+  const miss = pts.filter((p) => p.a === null); if (!miss.length) return;
+  let stop = false; const all = (async () => { for (const p of miss) { if (stop) return; const v = await elevAt(p.c[0], p.c[1]).catch(() => NaN); if (Number.isFinite(v)) p.a = Math.round(v); } })();
+  await Promise.race([all, new Promise((ok) => setTimeout(ok, 6000))]); stop = true;
+  for (const p of pts) { if (p.a === null && p.g !== undefined) p.a = p.g; delete p.g; }
 }
 /* Abfahrten, Lifte und Pausen aus den Punkten berechnen (track.js) */
 const midLift = (c) => { for (const l of LIFTS.values()) { if (c[0] < l.b[0] - 0.001 || c[0] > l.b[2] + 0.001 || c[1] < l.b[1] - 0.001 || c[1] > l.b[3] + 0.001) continue; if (hav(c, l.ll[0]) > 80 && hav(c, l.ll.at(-1)) > 80 && nearestOnLine(c, l.ll).d < 40) return true; } return false; };
-const analyseTrack = (pts, a) => Track.analyse(pts, { slow: a !== 'ski', onLift: a === 'ski' ? midLift : null });
+let liftGrid = null, liftGridN = -1; // Lifte je 0,01° großem Feld
+function liftsNear(c) {
+  if (liftGridN !== LIFTS.size) {
+    liftGridN = LIFTS.size; liftGrid = new Map();
+    for (const l of LIFTS.values()) for (let x = Math.floor((l.b[0] - 6e-4) * 100); x <= Math.floor((l.b[2] + 6e-4) * 100); x++) for (let y = Math.floor((l.b[1] - 4e-4) * 100); y <= Math.floor((l.b[3] + 4e-4) * 100); y++) { const k = x * 1e5 + y; if (liftGrid.has(k)) liftGrid.get(k).push(l); else liftGrid.set(k, [l]); }
+  }
+  return (liftGrid.get(Math.floor(c[0] * 100) * 1e5 + Math.floor(c[1] * 100)) || []).filter((l) => c[0] >= l.b[0] - 6e-4 && c[0] <= l.b[2] + 6e-4 && c[1] >= l.b[1] - 4e-4 && c[1] <= l.b[3] + 4e-4);
+}
+const analyseTrack = (pts, a) => Track.analyse(pts, { slow: a !== 'ski', onLift: a === 'ski' ? midLift : null, near: a === 'ski' ? liftsNear : null, noLift: a !== 'ski' && a !== 'skitour' });
 let live = null; // Zwischenstand der laufenden Aufnahme, höchstens alle 5 Sekunden neu
 function liveStats() {
   if (live && live.rec === rec && Date.now() - live.at < 5000) return live;
@@ -805,7 +937,7 @@ function tourTimeline(x) {
   }).join('')}</div>`;
 }
 const bindFlow = (x) => $('dlgBody').querySelectorAll('[data-leg]').forEach((b) => (b.onclick = () => openReplay(x, +b.dataset.leg)));
-function navStep(pos, acc) {
+function navStep(pos, acc, ts) {
   const r = rec.route, d = r.dist;
   // Runden kreuzen sich selbst: zuerst nahe der letzten Stelle suchen, erst dann auf der ganzen Route
   const from = Math.max(0, (rec.along || 0) - 400), to = (rec.along || 0) + 1200;
@@ -813,46 +945,62 @@ function navStep(pos, acc) {
   let i1 = i0 + 1; while (i1 < d.length - 1 && d[i1] < to) i1++;
   let n = nearestOnLine(pos, r.ll.slice(i0, i1 + 1)); n.i += i0;
   if (n.d > Math.max(150, acc * 3)) { const g = nearestOnLine(pos, r.ll); if (g.d < n.d * 0.5) n = g; }
-  const along = d[n.i - 1] + (d[n.i] - d[n.i - 1]) * n.t;
+  const thr = Math.max(40, acc * 1.5), all = d.at(-1), along = d[n.i - 1] + (d[n.i] - d[n.i - 1]) * n.t, on = n.d <= thr;
+  if (on) { // nur wirklich gegangene Stücke zählen, auch in Gegenrichtung oder ab der Mitte
+    const k = Math.floor(along / GOT), k0 = rec.onK !== undefined && Math.abs(k - rec.onK) <= 12 ? rec.onK : k; rec.got ||= {};
+    for (let q = Math.min(k, k0); q <= Math.max(k, k0); q++) rec.got[q] = 1; rec.onK = k;
+    if (rec.turn === undefined) rec.turn = along;
+    if (along - rec.turn > (rec.dir === 1 ? 0 : 150)) { rec.dir = 1; rec.turn = along; } else if (rec.turn - along > (rec.dir === -1 ? 0 : 150)) { rec.dir = -1; rec.turn = along; }
+    if (!rec.goalT && doneOf(rec) >= 0.95 && all - along < 100 && rec.dir !== -1) rec.goalT = ts;
+  } else rec.onK = undefined;
   rec.along = along;
-  rec.maxIdx = Math.max(rec.maxIdx, along);
-  rec.remain = Math.max(0, d.at(-1) - along);
-  const thr = Math.max(40, acc * 1.5);
-  const ban = $('banner');
-  if (n.d > thr) {
+  const back = rec.dir === -1 && !(r.loop && rec.goalT); // zurück zum Start oder die ganze Route andersherum
+  rec.remain = rec.goalT && !back ? 0 : Math.max(0, back ? along : all - along);
+  const ban = $('banner'), side = on ? 0 : Math.min(Infinity, ...(r.extra || []).filter((x) => x.length > 1).map((x) => nearestOnLine(pos, x).d)); // Nebenstrecken gehören auch zur Route
+  if (Math.min(n.d, side) > thr) {
     if (!rec.offSince) rec.offSince = Date.now();
-    ban.hidden = false; ban.className = 'banner off'; ban.textContent = t('offRoute', { d: fmtDist(n.d) });
-    if (!rec.offWarned) { rec.offWarned = true; navigator.vibrate && navigator.vibrate([200, 100, 200]); }
-  } else { rec.offSince = null; rec.offWarned = false; ban.hidden = false; ban.className = 'banner'; ban.textContent = r.steps ? stepNow(r, along) : t('onRoute', { d: fmtDist(rec.remain) }); }
+    ban.hidden = false; ban.className = 'banner off'; ban.textContent = t('offRoute', { d: fmtDist(Math.min(n.d, side)) });
+    if (!rec.offWarned && Date.now() - rec.offSince > 8000) { rec.offWarned = true; alarmBeep(); }
+  } else {
+    rec.offSince = null; rec.offWarned = false; ban.hidden = false; ban.className = 'banner';
+    ban.textContent = r.steps && !rec.goalT ? stepNow(r, along) : rec.goalT && !back ? t('goalReached') : back ? t('wayBack', { d: fmtDist(rec.remain) }) : t('onRoute', { d: fmtDist(rec.remain) });
+  }
 }
 /* Normalzeit ohne die eingeplante Pause, weil echte Pausen auch nicht mitzählen */
-const plannedMs = (r, a) => (expectedH(r, a, false) - (r.planH && r.brk ? 0.75 : 0)) * 3600000;
+const plannedMs = (r, a) => (r.planH ? (r.planH - (r.brk ? 0.75 : 0)) * (a === 'ski' ? 1 : profile.pace[a] || 1) : expectedH(r, a, false)) * 3600000;
+/* Plan und echte Gehzeit bis zum Ziel; der Rückweg zählt nicht. null: nicht vergleichbar */
+function paceOf(r, A) {
+  if (!r.route || r.dir === -1 && !r.goalT) return null;
+  const frac = doneOf(r), end = r.goalT || r.pts.at(-1).t, rest = A.segs.reduce((n, s) => n + (s.k === 'pause' ? Math.max(0, Math.min(end, s.t1) - s.t0) : 0), 0);
+  return { frac, ratio: plannedMs(r.route, r.area) * frac / Math.max(1, end - r.pts[0].t - rest) };
+}
 function updateRecView() {
-  if (!rec || mode !== 'rec') return;
+  if (!rec) return; const gps = gpsCheck();
+  if (mode !== 'rec') return;
   const set = (id, v) => { const e = $(id); if (e) e.innerHTML = unit(v); };
   const el = (rec.pts.at(-1)?.t || Date.now()) - rec.t0;
-  set('vT', fmtDur(rec.sim ? el : Date.now() - rec.t0)); set('vD', fmtDist(rec.dist)); set('vA', Number.isFinite(rec.alt) ? fmtN(Math.round(rec.alt)) + ' m' : '–');
-  set('vU', fmtN(Math.round(rec.up)) + ' m'); set('vDn', fmtN(Math.round(rec.down)) + ' m');
-  set('vS', fmtN((rec.speed || 0) * 3.6, 1));
   const L = liveStats(), pn = $('pauseNow');
+  set('vT', fmtDur(rec.sim ? el : Date.now() - rec.t0)); set('vD', fmtDist(rec.dist)); set('vA', Number.isFinite(rec.alt) ? fmtN(Math.round(rec.alt)) + ' m' : '–');
+  set('vU', fmtN(Math.round(L.up)) + ' m'); set('vDn', fmtN(Math.round(L.down)) + ' m');
+  set('vS', gps ? fmtN((rec.speed || 0) * 3.6, 1) : '–');
   set('vRuns', L.runs); set('vLifts', L.lifts); set('vPause', fmtDur(L.pauseMs)); set('vMax', fmtSpeed(L.vmax));
-  const S = legSums(L.segs); set('vAvg', rec.area === 'ski' ? S.run : fmtSpeed(Math.max(0, rec.dist - L.still) / Math.max(1, el - L.pauseMs) * 1000)); set('vLiftV', S.lift); set('vRunT', fmtDur(L.runMs)); set('vLiftT', fmtDur(L.liftMs));
+  const S = legSums(L.segs); set('vAvg', rec.area === 'ski' ? S.run : fmtSpeed(rec.dist / Math.max(1, el - L.pauseMs) * 1000)); set('vLiftV', S.lift); set('vRunT', fmtDur(L.runMs)); set('vLiftT', fmtDur(L.liftMs));
   if (pn) { pn.hidden = !L.now; if (L.now) pn.textContent = '☕ ' + t('pauseNow', { t: fmtDur(L.now.ms), c: fmtClock(L.now.t0) }); }
   if (rec.route) {
     set('vRem', rec.remain !== undefined ? fmtDist(rec.remain) : '–');
-    const doneFrac = rec.maxIdx / rec.route.dist.at(-1);
-    if (doneFrac > 0.05) { const planned = plannedMs(rec.route, rec.area) * doneFrac, used = el - L.pauseMs; const pct = Math.round((planned / Math.max(1, used) - 1) * 100); set('vEta', (pct >= 0 ? '+' : '') + pct + ' %'); }
+    const P = rec.pts.length > 1 ? paceOf(rec, L) : null;
+    if (P && P.frac > 0.05) { const pct = Math.round((P.ratio - 1) * 100); set('vEta', Math.abs(pct) > 200 ? '–' : (pct >= 0 ? '+' : '') + pct + ' %'); }
   }
 }
 setInterval(() => rec && !rec.sim && updateRecView(), 1000);
 
 async function stopRec() {
   if (!rec) return;
-  if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null;
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; freeRec();
   if (simTimer) clearInterval(simTimer); simTimer = null;
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
   document.body.classList.remove('recording'); $('banner').hidden = true;
-  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // Rand vom Mitführen der Karte wieder wegnehmen
+  if (map) map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // Rand vom Mitführen der Karte wieder wegnehmen
   const r = rec; rec = null;
   if (r.pts.length < 2) { if (!r.sim) clearDraft(); toast(t('tooShort')); renderRec(); return; }
   finishRec(r);
@@ -862,21 +1010,23 @@ async function finishRec(r) {
     let w = 180, s = 90, e = -180, n = -90; for (const { c } of r.pts) { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); }
     await Promise.race([loadBox(w, s, e, n), new Promise((ok) => setTimeout(ok, 3000))]);
   }
+  await fillAlts(r.pts);
   const last = r.pts.at(-1); if (r.seen > last.t) r.pts.push({ ...last, t: r.seen }); // bis zum Schluss am selben Ort gestanden
   const A = analyseTrack(r.pts, r.area), segs = storedSegs(A, r.pts, r.area), count = (k) => segs.filter((x) => x.k === k).length;
   const end = r.pts.at(-1).t, dur = end - r.pts[0].t;
-  const tour = { id: 't' + Date.now(), area: r.area, name: r.route ? title(r.route) : t('area_' + r.area) + ' ' + fmtDate(r.t0), date: r.t0, dur, moving: dur - A.pauseMs, pauseMs: A.pauseMs, runMs: A.runMs, liftMs: A.liftMs, segs, dist: Math.max(0, Math.round(r.dist - A.still)), up: Math.round(r.up), down: Math.round(r.down), vmax: A.vmax, runs: count('run'), lifts: count('lift'), runVert: segs.reduce((m, x) => m + (x.k === 'run' ? x.hm : 0), 0), sim: r.sim,
-    route: r.route ? { id: r.route.id, grade: r.route.grade } : null, pts: decimate(r.pts, A.sp, segs.map((q) => q.tv)) };
+  const tour = { id: 't' + Date.now(), area: r.area, name: r.route ? title(r.route) : t('area_' + r.area) + ' ' + fmtDate(r.t0), date: r.t0, dur, moving: dur - A.pauseMs, pauseMs: A.pauseMs, runMs: A.runMs, liftMs: A.liftMs, segs, dist: Math.round(A.dist), up: Math.round(A.up), down: Math.round(A.down), vmax: A.vmax, runs: count('run'), lifts: count('lift'), runVert: segs.reduce((m, x) => m + (x.k === 'run' ? x.hm : 0), 0), sim: r.sim,
+    route: r.route ? { id: r.route.id, grade: r.route.grade } : null, pts: decimate(A.pts, A.sp, segs.map((q) => q.tv)) };
   let msg = '';
   if (r.route) {
-    const frac = r.maxIdx / r.route.dist.at(-1);
-    if (frac >= 0.8) {
-      const planned = plannedMs(r.route, r.area) * Math.min(1, frac), ratio = planned / Math.max(1, dur - A.pauseMs);
-      tour.ratio = ratio;
-      msg = progressLevel(r.area, r.route, ratio);
-    } else msg = t('notCompleted', { p: Math.round(frac * 100) });
+    const P = paceOf(r, A);
+    if (P && P.frac >= 0.8) {
+      if (P.ratio > 0.4 && P.ratio < 2) { // alles andere ist ein Messfehler oder ein Umweg
+        tour.ratio = P.ratio;
+        if (!r.sim) msg = progressLevel(r.area, r.route, P.ratio);
+      }
+    } else if (!r.sim) msg = t('notCompleted', { p: Math.round(doneOf(r) * 100) });
   }
-  const tours = store.get('sr.tours', []); tours.unshift(tour);
+  const tours = readTours(); tours.unshift(tour);
   const saved = saveTours(tours);
   if (saved && !r.sim) clearDraft();
   openDialog(`<h2>${t(saved ? 'tourSaved' : 'storageFull')}</h2>
@@ -884,20 +1034,23 @@ async function finishRec(r) {
     ${msg ? `<div class="card">${msg}</div>` : ''}
     ${tourTimeline(tour)}
     ${r.sim ? `<p class="hint">${t('simSavedNote')}</p>` : ''}
+    ${saved ? '' : gpxBtn()}
     <button class="btn alt wide" id="dMap">${t('tourOnMap')}</button>
     <button class="btn wide" id="dOk">${t('toLogbook')}</button>`);
-  $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); showTab('log'); };
+  if (!saved) $('dGpx').onclick = () => saveGpx(tour.name, tour.pts); // nicht gespeichert: wenigstens als Datei sichern
+  $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); if (mapReady) map.getSource('track').setData(fc([])); showTab('log'); };
   $('dMap').onclick = () => openReplay(tour); bindFlow(tour);
 }
 /* Speicher voll: Linien der ältesten Touren gröber machen, damit die neue Tour sicher ankommt. Zahlen bleiben gleich. */
-function saveTours(tours) {
-  while (!store.set('sr.tours', tours)) {
-    const old = tours.findLast((x, i) => i > 0 && x.pts.length > 100); if (!old) return false;
-    const keep = new Set((old.segs || []).map((q) => q.tv)); // schnellste Stellen behalten
-    old.pts = old.pts.filter((p, i) => i % 2 === 0 || i === old.pts.length - 1 || keep.has(p[3]));
-  }
-  return true;
+function saveTours(tours) { while (!store.set('sr.tours', tours)) if (!thinOldest(tours, 1)) return false; return true; }
+/* Eine Tour auf die Hälfte der Punkte kürzen: erst die feinsten, damit nicht immer dieselbe leidet; min: ab welcher Stelle der Liste */
+function thinOldest(T, min) {
+  let old = null; T.forEach((x, i) => { if (i >= min && x.pts.length > 100 && (!old || x.pts.length >= old.pts.length * 0.8)) old = x; }); if (!old) return false;
+  const keep = new Set((old.segs || []).map((q) => q.tv)), n = old.pts.length, half = (k) => old.pts.filter((p, i) => i % 2 === 0 || i === n - 1 || (k && keep.has(p[3]))); // schnellste Stellen behalten
+  const a = half(true); old.pts = a.length < n * 0.9 ? a : half(false); return true;
 }
+/* Gespeicherte Touren, auch wenn einzelne Einträge beschädigt sind */
+function readTours() { const l = store.get('sr.tours', []); return Array.isArray(l) ? l.filter((x) => x && x.id && AREAS[x.area]).map((x) => (Array.isArray(x.pts) ? x : { ...x, pts: [] })) : []; }
 /* Punkte zum Speichern: [lon, lat, Höhe, Zeit, km/h]. Die schnellste Stelle jedes Abschnitts bleibt immer dabei. */
 function decimate(pts, sp, keep) { const out = [], K = new Set(keep); let last = null; pts.forEach((p, i) => { if (!last || K.has(p.t) || hav(last.c, p.c) > 15) { out.push([+p.c[0].toFixed(5), +p.c[1].toFixed(5), p.a, p.t, +(sp[i] * 3.6).toFixed(1)]); last = p; } }); return out; }
 
@@ -913,7 +1066,8 @@ function progressLevel(a, route, ratio) {
   } else if (ratio < 0.75) {
     pr -= 1; msg = t('slowerThanPlan', { p: -pct });
   } else msg = t('asPlanned');
-  if (pr >= 2 && L < 4) { profile.levels[a] = L + 1; pr = 0; msg += ' ' + t('levelUp', { l: t('level' + (L + 1)) }); }
+  if (pr >= 2 && L < 4 && (a === 'skitour' || a === 'schneeschuh')) { pr = 0; msg += ' ' + t('levelAsk', { l: t('level' + (L + 1)) }); } // im Lawinengelände nie von selbst schwerer: schnell sein heißt nicht, die Gefahr einschätzen zu können
+  else if (pr >= 2 && L < 4) { profile.levels[a] = L + 1; pr = 0; msg += ' ' + t('levelUp', { l: t('level' + (L + 1)) }); }
   else if (pr <= -2 && L > 1) { profile.levels[a] = L - 1; pr = 0; msg += ' ' + t('levelDown', { l: t('level' + (L - 1)) }); }
   else if (pr > 0 && L < 4) msg += ' ' + t('levelNear');
   profile.progress[a] = pr; saveProfile();
@@ -945,8 +1099,8 @@ const bindGpx = (r) => { $('dGpx').onclick = () => saveGpx(title(r), r.ll.map((p
 
 /* ---------- Logbuch ---------- */
 function renderLog() {
-  const all = store.get('sr.tours', []), tours = all.filter((x) => isMine(x.area)), away = all.length - tours.length;
-  const now = seasonOf(Date.now()), season = tours.filter((x) => seasonOf(x.date) >= now); // Saison wie in der Rangliste ab September
+  const all = readTours(), tours = all.filter((x) => isMine(x.area)), away = all.length - tours.length;
+  const now = seasonOf(Date.now()), season = tours.filter((x) => !x.sim && seasonOf(x.date) >= now); // Saison wie in der Rangliste ab September
   const by = {}; for (const x of season) { const s = by[x.area] ||= { n: 0, up: 0, dist: 0, dur: 0, runs: 0, vmax: 0 }; s.n++; s.up += x.up; s.dist += x.dist; s.dur += x.dur; s.runs += x.runs || 0; s.vmax = Math.max(s.vmax, x.vmax || 0); }
   const tot = season.reduce((a, x) => ({ up: a.up + x.up, dist: a.dist + x.dist, dur: a.dur + x.dur, days: a.days.add(new Date(x.date).toDateString()) }), { up: 0, dist: 0, dur: 0, days: new Set() });
   $('pLog').innerHTML = `<div class="inner">
@@ -1002,7 +1156,7 @@ function renderProfile() {
   $('pLang').onchange = (e) => setLang(e.target.value);
   $('pGeo').onclick = () => locate(false);
   if ($('pFounder')) $('pFounder').onclick = () => { profile.founder = 383 + Math.floor(Math.random() * 40); saveProfile(); renderProfile(); };
-  $('pReset').onclick = () => { if (confirmReset()) { localStorage.clear(); location.reload(); } };
+  $('pReset').onclick = () => { if (!confirmReset()) return; if (watchId !== null) navigator.geolocation.clearWatch(watchId); rec = null; try { localStorage.clear(); } catch {} location.reload(); };
 }
 /* Hinweis auf die andere App: Name und ihre Sportarten */
 const otherSports = () => areasOf(OTHER).map(([k, a]) => `${a.em} ${t('area_' + k)}`).join(' · ');

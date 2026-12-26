@@ -195,10 +195,11 @@ function shutHtml(r) {
     <p class="small">${t('shutUnknown')}</p></div>`;
 }
 function shutBind(r) {
-  if ($('shutAt')) $('shutAt').onchange = () => { const v = new Date($('shutAt').value); if (Number.isFinite(+v)) { tripAt = +v; shutDraw(r); } };
+  if ($('shutAt')) $('shutAt').onchange = () => { const v = new Date($('shutAt').value); if (Number.isFinite(+v)) { tripAt = +v; setTimeout(() => shutDraw(r)); drawShut(); } };
+  if ($('shutAt')) $('shutAt').onblur = () => setTimeout(() => shutDraw(r)); // solange das Feld aktiv ist, bleibt es stehen (shutDraw), sonst bricht die Eingabe ab
   if ($('shutWay')) $('shutWay').onclick = () => detourGo(r);
 }
-function shutDraw(r) { const el = $('shutBox'); if (el && selected === r) { el.innerHTML = shutHtml(r); shutBind(r); } }
+function shutDraw(r) { const el = $('shutBox'); if (el && selected === r && !(document.activeElement?.id === 'shutAt' && el.contains(document.activeElement))) { el.innerHTML = shutHtml(r); shutBind(r); } }
 function shutForRoute(r) { // Platzhalter, füllt sich nach dem Laden selbst
   if (!isWalk() || r.kind !== 'w') return '';
   requestAnimationFrame(() => { shutBind(r); shutLoad(r).then(() => shutDraw(r)); });
@@ -257,10 +258,12 @@ async function detourGo(r) {
     n = Planner.detour(G, r, d0, d1, { area: isWalk() ? area : 'wandern', level: Math.max(levelOf(), Math.min(4, r.grade)) });
   } catch (e) { console.error(e); }
   closeDialog();
-  if (!n) { openDialog(`<h2>${t('shutNoWay')}</h2><p>${t('shutNoWayText')}</p><button class="btn wide" id="shutOk">${t('close')}</button>`); $('shutOk').onclick = closeDialog; return; }
+  const none = () => { openDialog(`<h2>${t('shutNoWay')}</h2><p>${t('shutNoWayText')}</p><button class="btn wide" id="shutOk">${t('close')}</button>`); $('shutOk').onclick = closeDialog; };
+  if (!n) return none();
   const names = [...new Set(l.map((s) => s.c.n).filter(Boolean))].slice(0, 2).join(', '), base = r.orig || r;
   const rt = { id: 'plan', plan: 'walk', kind: 'w', area, name: t('shutWayName', { p: title(base) }), place: r.place || { name: title(base), c: r.ll[0] }, ll: n.ll, alts: n.alts, extra: [], loop: r.loop, osm: null, ask: r.ask || null, via: r.via || '', pois: [], brk: r.brk || false, pause: r.pause || null, startOff: 0, miss: null, around: names || t('shutPart'), more: 0 };
   finishPlan(rt); rt.gain = gainOf(rt.alts); rt.top = Math.max(...rt.alts); analyse(rt); rt.grade = Math.max(rt.grade, Math.min(4, n.sac));
+  if (shutOn(rt, start).some((s) => s.lv === 'stop' && l.some((q) => q.id === s.id))) return none(); // führt immer noch durch die Sperre
   const h0 = expectedH(r); rt.planH = expectedH({ ...rt, planH: 0 }) + (rt.brk ? 0.75 : 0); rt.walkH = rt.planH; rt.more = rt.planH - h0; rt.orig = r.orig || (r.plan ? null : { name: r.name, ref: r.ref, from: r.from, to: r.to });
   focus = { name: rt.place.name, c: rt.place.c }; savePlan(rt); showPlan(rt);
 }

@@ -126,7 +126,7 @@ function trimDialog(x, i, j) {
     <button class="btn wide" id="dTrim">${t('trimDo')}</button><button class="btn alt wide" id="dCancel">${t('cancel')}</button>`);
   $('dCancel').onclick = closeDialog;
   $('dTrim').onclick = () => {
-    const tours = store.get('sr.tours', []), k = tours.findIndex((q) => q.id === x.id); if (k < 0) return closeDialog();
+    const tours = readTours(), k = tours.findIndex((q) => q.id === x.id); if (k < 0) return closeDialog();
     tours[k] = y; if (!store.set('sr.tours', tours)) return toast(t('storageFull'));
     closeDialog(); showTab('log'); openTour(y); toast(t('trimDone'));
   };
@@ -136,7 +136,7 @@ function bindDelete(b, id) {
   let armed = false;
   b.onclick = () => {
     if (!armed) { armed = true; b.textContent = t('tourDeleteSure'); b.classList.replace('alt', 'red'); return; }
-    if (!store.set('sr.tours', store.get('sr.tours', []).filter((x) => x.id !== id))) return;
+    if (!store.set('sr.tours', readTours().filter((x) => x.id !== id))) return;
     closeDialog(); renderLog(); toast(t('tourDeleted'));
   };
 }

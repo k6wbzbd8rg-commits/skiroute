@@ -142,7 +142,7 @@ let rankBy = RANKS[0];
 function myId() { if (!profile.fid) { profile.fid = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(36).padStart(2, '0')).join(''); saveProfile(); } return profile.fid; }
 function myStats(now = Date.now()) {
   const s = { season: seasonOf(now), down: 0, up: 0 }, days = new Set();
-  for (const x of store.get('sr.tours', [])) {
+  for (const x of readTours()) {
     if (x.sim || seasonOf(x.date) !== s.season) continue;
     days.add(new Date(x.date).toDateString()); if (x.area === 'ski') s.down += x.runVert || 0; else s.up += x.up || 0;
   }
