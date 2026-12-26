@@ -1,5 +1,5 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
-const V = 'sr-v17'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
+const V = 'sr-v18'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
 const CORE = ['./', 'index.html', 'touren/', 'touren/index.html', 'touren/icon.svg', 'style.css', 'theme.js', 'apps.js', 'app.js', 'planner.js', 'status.js', 'open.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'gorges.js', 'closures.js', 'track.js', 'replay.js', 'tours.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
 const CORE_URLS = new Set(CORE.map((u) => new URL(u, self.registration.scope).href));

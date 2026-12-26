@@ -19,6 +19,9 @@ for (const r of all) {
 }
 check('Alle Aufstiege führen bergauf', !wrong.hinab, wrong.hinab); check('Länge stimmt mit dem Verlauf überein', !wrong.laenge, wrong.laenge);
 check('Kaum Höhensprünge', wrong.sprung < all.length * 0.005, wrong.sprung); check('Mindestens 120 Höhenmeter', !wrong.wenig, wrong.wenig); check('Höhen sind plausibel', !wrong.hoehe, wrong.hoehe);
+const sx = json('s1_index.json'), ch = sx.c.flatMap((k) => json(`s1_${k}.json`).r), chBad = [];
+for (const r of ch) { const ll = dec(r.p); let v = 0; const a = r.a.map((d) => (v += d)); let j = 0; for (let i = 1; i < ll.length; i++) { const d = hav(ll[i - 1], ll[i]); if (Math.abs(a[i] - a[i - 1]) > 60 && Math.abs(a[i] - a[i - 1]) / Math.max(d, 15) > 2) j = 1; } if (j || a.length !== ll.length || Math.max(...a) > 4640) chBad.push(r.n); }
+check('Schweiz: amtliche Routen, eindeutig, mit SAC-Schwierigkeit', new Set(ch.map((r) => r.i)).size === ch.length && ch.filter((r) => r.sd).length > 2500, ch.length); check('Schweiz: Höhen sind plausibel', chBad.length < ch.length * 0.005, chBad.length + ' ' + chBad.slice(0, 5).join());
 const salve = all.filter((r) => r.n === 'Söll – Hohe Salve');
 const mainCol = (r) => { const m = r.m.slice(1, 5); return m.indexOf(Math.max(...m)) + 1; };
 check('Söll – Hohe Salve: mehrere Wege', salve.length >= 4, salve.length);
@@ -57,6 +60,10 @@ const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURI
   const it = await open({ c: [11.77, 46.55], z: 12.3 }, 'it-IT'); await it.evaluate(() => { showAll = true; tourKind = 'piste'; return refreshRoutes(); }); await it.evaluate(() => { const x = lastList.find((y) => y.cc === 'IT'); openRoute(x.id); });
   const tx = await it.textContent('#sheetBody'); check('Italien: Verbot steht dabei', tx.includes('vietato')); check('Italien: nicht von selbst vorgeschlagen', await it.evaluate(() => !canSuggest(selected)));
   await shot(it, 'italien');
+  await it.context().close();
+  const cp = await open({ c: [8.4, 46.62], z: 11 }); await cp.evaluate(() => { setSheet(2); openRoute(lastList.find((x) => x.sacGrade && groupOf(x).length > 1 && x.official >= 2).id); }); await cp.waitForTimeout(900); const ct = await cp.textContent('#sheetBody');
+  check('Schweiz: Quelle und SAC-Seite stehen dabei', ct.includes('© swisstopo') && ct.includes('Beschreibung beim SAC'), await cp.evaluate(() => `${selected.name}, ${wayText(selected)}`)); await shot(cp, 'schweiz');
+  check('Schweiz: Schwierigkeit kommt vom SAC', await cp.evaluate(() => lastList.filter((x) => x.official).every((x) => x.grade === x.official)));
   check('Keine Fehler im Browser', !errors.length, errors.join(' | '));
   await b.close(); server.close(); console.log(bad ? bad + ' Fehler' : 'Alles in Ordnung'); process.exit(bad ? 1 : 0);
 })();

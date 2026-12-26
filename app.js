@@ -97,9 +97,9 @@ function decodeChunk(d) {
     if (ROUTES.has(r.i)) continue;
     let ll = decLine(r.p), alts = decAlt(r.a), from = r.f || null, to = r.t || null;
     const loop = hav(ll[0], ll.at(-1)) < 80;
-    // Touren bergauf ausrichten, Pisten bergab
-    if (!loop && alts.length === ll.length && (r.k === 'p' ? alts[0] < alts.at(-1) : alts[0] > alts.at(-1))) { ll = ll.reverse(); alts = alts.reverse(); [from, to] = [to, from]; }
-    const rt = { id: r.i, kind: r.k, name: r.n || null, ref: r.r || null, osm: r.d || null, from, to, desc: r.ds || null, len: r.len, gain: gainOf(alts) || r.up, top: r.top, ll, alts, extra: (r.x || []).map(decLine), b: r.b, loop };
+    // Touren bergauf ausrichten, Pisten bergab. Amtliche Routen (ch) sind schon richtig herum und nennen ihre Höhenmeter selbst.
+    if (!loop && !r.ch && alts.length === ll.length && (r.k === 'p' ? alts[0] < alts.at(-1) : alts[0] > alts.at(-1))) { ll = ll.reverse(); alts = alts.reverse(); [from, to] = [to, from]; }
+    const rt = { id: r.i, kind: r.k, name: r.n || null, ref: r.r || null, osm: r.d || null, from, to, desc: r.ds || null, len: r.len, gain: (!r.ch && gainOf(alts)) || r.up, top: r.top, ll, alts, extra: (r.x || []).map(decLine), b: r.b, loop };
     tourExtras(rt, r); // tours.js
     analyse(rt);
     ROUTES.set(r.i, rt);
@@ -108,7 +108,7 @@ function decodeChunk(d) {
 }
 function loadChunk(key) {
   if (key.startsWith('w1_')) return loadWays(key.slice(3)); // zusätzlicher Weg aus der Suche
-  if (key.startsWith('t1_')) return loadTours(key);
+  if (/^[ts]1_/.test(key)) return loadTours(key);
   if (!CHUNKS[key]) CHUNKS[key] = getJSON(key === 'long' ? 'data/long.json' : `data/c_${key}.json`).then((d) => { if (d) decodeChunk(d); return true; });
   return CHUNKS[key];
 }
@@ -142,7 +142,7 @@ function analyse(r) {
     const gs = r.gain > 1300 || r.len > 22000 ? 3 : r.gain > 650 || r.len > 12000 ? 2 : 1;
     g = Math.max(gs, maxDeg > 32 ? 3 : 1);
   } else g = osm || 2;
-  r.grade = Math.max(1, Math.min(4, Math.max(g, osm)));
+  r.grade = r.official || Math.max(1, Math.min(4, Math.max(g, osm))); // official: Angabe des SAC
 }
 
 /* Gehzeit nach DAV-Faustregel, angepasst an das eigene Tempo */
