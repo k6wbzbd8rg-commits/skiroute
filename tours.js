@@ -5,6 +5,7 @@ const TOUR_HIDE = new Set(), TOUR_NAMES = {}, TOUR_CHUNKS = {};
 const TOUR_SETS = ['t1', 's1']; // t1: aus OpenStreetMap zusammengesetzt, s1: Schweiz, amtlich (swisstopo und SAC)
 let tourKeys = new Set(), tourIndex = null, tourKind = 'all'; // all | tour | piste
 function loadTourIndex() {
+  startPlaces();
   return (tourIndex ||= Promise.all([placesReady, ...TOUR_SETS.map((s) => getJSON(`data/${s}_index.json`))]).then(([, ...sets]) => {
     if (sets.some((d) => !d)) { tourIndex = null; return; } // ohne Netz: beim nächsten Mal wieder versuchen
     sets.forEach((d, i) => {

@@ -18,7 +18,7 @@ async function openWatch() {
   try {
     const box = [c[0] - 0.2, c[1] - 0.15, c[0] + 0.2, c[1] + 0.15], hit = (b) => b[2] > box[0] && b[0] < box[2] && b[3] > box[1] && b[1] < box[3];
     const ps = [...ROUTES.values()].filter((r) => r.kind === 'p' && hit(r.b)), ls = [...LIFTS.values()].filter((l) => hit(l.b));
-    const [live, near] = await Promise.all([Status.load(c, ps, ls), Status.area(c), loadLaw()]);
+    const [live, near] = await Promise.all([Status.load(c, ps, ls).then(async (l) => [l, await Status.area(c, l?.main)]), loadLaw()]).then(([l]) => l); // main: das Gebiet, aus dem die Einzelmeldungen stammen
     next = { c, live, area: near, law: near ? lawAt([[near.r.location.lon, near.r.location.lat]]).lv : 0 };
     if (near?.d) openRemember(near.r.id, near.d);
   } catch (e) { console.error(e); }
@@ -54,13 +54,15 @@ function openCard() {
   const { area: A, live } = openNow, r = A?.r;
   if (r && !A.ok && !A.d) return `<p class="warn"><b>${esc(r.name)}:</b> ${t('openNone')}</p>${live ? `<p class="hint">${t('openLegend')}</p>` : ''}`; // nur die Nachbargebiete haben gemeldet
   if (!r) return live ? `<div class="card stack"><p>${t('openAsOf', { t: stamp(live.at) })}</p><p class="hint">${t('openLegend')}</p>${openSources(r)}</div>` : `<p class="warn">${t('openNone')}</p>`;
-  const count = (list, sum) => (list ? { a: list.filter((x) => x.status === 'open').length, b: list.filter((x) => x.status !== 'unknown').length } : A.ok && sum?.total && Number.isFinite(sum.open) ? { a: sum.open, b: sum.total } : null);
+  const count = (list, sum) => (list?.some((x) => x.status !== 'unknown') ? { a: list.filter((x) => x.status === 'open').length, b: list.filter((x) => x.status !== 'unknown').length } : A.ok && sum?.total > 0 && Number.isFinite(sum.open) ? { a: sum.open, b: sum.total } : null);
   const runs = count(A.d?.slopes, r.slopes), lifts = count(A.d?.lifts, r.lifts), shut = runs ? runs.b - runs.a : 0, ch = A.d && openChanges(r.id, A.d);
-  const fresh = A.ok ? r.snow?.fresh_cm || 0 : 0, lv = openNow.law || (A.ok ? r.avalanche?.danger_level || 0 : 0), risky = shut > 0 && (fresh >= OPEN_SNOW || lv >= 4);
+  const at = Date.parse(A.d ? A.d.updated_at || A.d.fetched_at : r.checked_at), old = Status.wall(at).day < Status.wall(Date.now()).day; // Meldung von gestern
+  const fresh = A.ok ? Math.max(0, +r.snow?.fresh_cm || 0) : 0, lv = openNow.law || (A.ok ? r.avalanche?.danger_level || 0 : 0), risky = shut > 0 && (fresh >= OPEN_SNOW || lv >= 4);
   const gone = (A.d?.slopes || []).filter((x) => x.status === 'closed' || x.status === 'preparation'); // auch die, die auf der Karte keine Nummer haben
   const cond = [fresh ? t('openFresh', { n: fmtN(fresh) }) : '', risky && lv ? t('openAval', { n: lv }) : ''].filter(Boolean).join(' · ');
   return `<div class="card stack">
-    <div><b>${t('openTitle', { n: esc(r.name) })}</b><br>${[runs && t('openRuns', runs), lifts && t('openLifts', lifts)].filter(Boolean).join(' · ') || t('planUnk')}<br><span class="small mut">${t('openAsOf', { t: stamp(Date.parse(A.d ? A.d.updated_at || A.d.fetched_at : r.checked_at)) })}</span></div>
+    <div><b>${t(old ? 'openTitleOld' : 'openTitle', { n: esc(r.name) })}</b><br>${[runs && t('openRuns', runs), lifts && t('openLifts', lifts)].filter(Boolean).join(' · ') || t('planUnk')}<br><span class="small mut">${t('openAsOf', { t: stamp(at) })}</span></div>
+    ${old ? `<p class="warn">${t('openOld')}</p>` : ''}
     ${ch?.open.length ? `<p>🟢 <b>${t('openNew', { d: fmtDate(Date.parse(ch.day)) })}:</b> ${openNames(ch.open)}</p>` : ''}
     ${ch?.shut.length ? `<p>⛔ <b>${t('openGone', { d: fmtDate(Date.parse(ch.day)) })}:</b> ${openNames(ch.shut)}</p>` : ''}
     ${risky ? `<p class="warn">❄️ <b>${cond}.</b> ${t('openWhy', { n: shut })}</p>` : cond ? `<p>❄️ ${cond}</p>` : ''}

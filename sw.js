@@ -1,5 +1,5 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
-const V = 'sr-v22'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
+const V = 'sr-v23'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
 const CORE = ['./', 'index.html', 'touren/', 'touren/index.html', 'touren/icon.svg', 'style.css', 'theme.js', 'apps.js', 'app.js', 'planner.js', 'status.js', 'open.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'gorges.js', 'closures.js', 'track.js', 'replay.js', 'tours.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
 const CORE_URLS = new Set(CORE.map((u) => new URL(u, self.registration.scope).href));
@@ -20,11 +20,14 @@ async function appFile(e, u) {
   const c = await caches.open(V), saved = await c.match(url);
   if (saved && !page && fromCache.has(e.clientId)) return saved;
   const stop = new AbortController(); // hängende Anfragen beenden, sonst blockieren sie die nächsten
-  const net = fetch(e.request, { signal: stop.signal }).then((r) => { if (r.ok && !core) c.put(url, r.clone()); return r; });
+  const net = fetch(e.request, { signal: stop.signal }).then(async (r) => {
+    if (!r.ok || r.redirected) return r; if (!core) { c.put(url, r.clone()); return r; }
+    return new Response(await r.arrayBuffer(), { headers: { 'Content-Type': r.headers.get('Content-Type') || '' } }); // ganz laden, sonst bleibt eine Datei mittendrin hängen
+  });
   if (!saved) return net;
   const tm = setTimeout(() => stop.abort(), WAIT);
   const r = await net.catch(() => null); clearTimeout(tm);
-  if (r && r.status < 500) return r;
+  if (r && (r.ok || r.type === 'opaqueredirect')) return r; // auch bei 404 lieber die gespeicherte Fassung
   if (page && e.resultingClientId) fromCache.add(e.resultingClientId);
   return saved;
 }

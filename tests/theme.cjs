@@ -59,7 +59,7 @@ const lowContrast = () => {
       await page.locator('#pTheme').scrollIntoViewIfNeeded(); await look('schalter');
       await page.click('#tabs [data-t="log"]'); await page.locator('#pLog [data-t]').first().click(); await look('tour');
       await page.click('#dMap'); await page.waitForSelector('#rpChart svg'); await look('rueckblick'); await page.click('#rpClose');
-      await page.evaluate(() => { showTab('map'); showAll = true; openRoute(lastList.find((r) => r.gain > 100).id); setSheet(2); }); await page.waitForTimeout(300); await look('detail');
+      await page.evaluate(() => { showTab('map'); showAll = true; openRoute(lastList.find((r) => (r.drop || r.gain) > 100).id); setSheet(2); }); await page.waitForTimeout(300); await look('detail');
       await page.evaluate(() => { selected = null; setSel(null); setSheet(1); renderSheet(); $('dlg').hidden || closeDialog(); }); await page.locator('.planbtn').click(); await look('planer'); await page.evaluate(() => closeDialog());
       const foot = app ? 'trail' : 'wandern', old = await page.evaluate(() => area); // Weg mit Zeitangabe und Sperren
       await page.evaluate(async (k) => { setArea(k); await refreshRoutes(); openRoute([...ROUTES.values()].find((r) => r.kind === 'w' && r.gain > 100).id); setSheet(2); }, foot);

@@ -37,6 +37,8 @@ const Status = (() => {
   };
   const DIFF = { novice: 'easy', easy: 'easy', intermediate: 'intermediate', advanced: 'difficult', expert: 'difficult', freeride: 'ski_route', extreme: 'ski_route' };
 
+  const fits = (x, o) => x.map_top_m == null || x.map_bottom_m == null || !o.alts?.length || (Math.max(...o.alts) <= x.map_top_m + 150 && Math.min(...o.alts) >= x.map_bottom_m - 150);
+  const gap = (x, o) => (x.map_top_m == null || x.map_bottom_m == null || !o.alts?.length ? 0 : Math.abs(Math.max(...o.alts) - x.map_top_m) + Math.abs(Math.min(...o.alts) - x.map_bottom_m));
   /* resorts: Inhalte der details-Dateien; pistes und lifts im Format der App */
   function match(resorts, pistes, lifts) {
     const R = resorts.map((d) => ({
@@ -46,7 +48,7 @@ const Status = (() => {
     const lift = new Map(), run = new Map(), home = [];
     for (const l of lifts) {
       const k = key(l.name); let b = null, ri = -1;
-      R.forEach((r, i) => { const x = best(k, r.lifts); if (x.q && (!b || x.q > b.q)) { b = x; ri = i; } });
+      R.forEach((r, i) => { const x = best(k, r.lifts.filter((y) => fits(y, l))); if (x.q && (!b || x.q > b.q || (x.q === b.q && gap(x.out[0], l) + 60 < gap(b.out[0], l)))) { b = x; ri = i; } });
       const big = !/carpet|rope|drag|platter|t-bar|j-bar/.test(l.type || '');
       if (!b) { if (big) for (const p of [l.ll[0], l.ll[l.ll.length - 1]]) home.push([p, -1]); continue; }
       const s = agree(b.out); if (s) lift.set(l.id, s);
@@ -57,8 +59,13 @@ const Status = (() => {
     for (const r of pistes) {
       const c = r.ll[r.ll.length >> 1], near = home.map(([p, i]) => [Math.hypot((p[0] - c[0]) * cos, p[1] - c[1]), i]).sort((a, b) => a[0] - b[0]).slice(0, 3);
       if (near[0][0] > 0.04) continue; // weiter als gut 4 km vom nächsten bekannten Lift
-      const n = {}; near.forEach(([, i], j) => (n[i] = (n[i] || 0) + 1 + (j ? 0 : 0.5))); const S = R[Object.keys(n).sort((a, b) => n[b] - n[a])[0]]?.slopes; if (!S) continue; // gehört zu einem Gebiet ohne Meldung
       const { refs, k } = split(r.name, r.ref), got = [];
+      const n = {}; near.forEach(([, i], j) => (n[i] = (n[i] || 0) + 1 + (j ? 0 : 0.5)));
+      const ri = +Object.keys(n).sort((a, b) => n[b] - n[a])[0]; if (ri < 0) continue; // gehört zu einem Gebiet ohne Meldung
+      const hits = (i) => (R[i]?.slopes || []).filter((x) => fits(x, r) && (refs.some((f) => x.refs.includes(f)) || same(k, x.k)));
+      const by = [...new Set(home.filter(([p, i]) => i >= 0 && Math.hypot((p[0] - c[0]) * cos, p[1] - c[1]) < 0.03).map((h) => h[1]))]; // Nachbargebiete: die Höhe entscheidet
+      const g = (i) => Math.min(Infinity, ...hits(i).map((x) => (x.map_top_m == null ? 200 : gap(x, r)))), alt = by.sort((a, b) => g(a) - g(b))[0];
+      const S = R[alt >= 0 && g(alt) + 100 < g(ri) ? alt : ri]?.slopes.filter((x) => fits(x, r)); if (!S) continue;
       for (const f of refs) {
         let l = S.filter((x) => x.refs.includes(f)); if (!l.length) { got.push(null); continue; }
         const b = best(k, l); if (b.q >= 2) l = b.out; // gleicher Name geht vor
@@ -66,10 +73,11 @@ const Status = (() => {
         got.push(agree(l));
       }
       if (!refs.length && k.s) { let l = best(k, S).out; const d = l.filter((x) => x.difficulty === DIFF[r.osm]); if (d.length) l = d; if (l.length) got.push(agree(l)); }
+      const nm = k.s && best(k, S); if (nm && nm.q >= 2 && agree(nm.out) === 'closed') got.push('closed');
       // widersprüchliche Teilstücke bleiben „unbekannt“
       if (got.length && got[0] && got.every((x) => x === got[0])) run.set(r.id, got[0]);
     }
-    return { lift, run, hit: lift.size };
+    return { lift, run, hit: lift.size, home };
   }
 
   let index = null; const files = {};
@@ -83,9 +91,9 @@ const Status = (() => {
   const distKm = (r, c) => Math.hypot((r.location.lon - c[0]) * Math.cos(c[1] * Math.PI / 180), r.location.lat - c[1]) * 111;
   const hasDetails = (r) => { try { return !!r.details && new URL(r.details, BASE).origin === new URL(BASE).origin; } catch { return false; } };
   /* Nächstes Skigebiet: {r: Eintrag mit Summen und Schnee, d: einzelne Lifte und Pisten oder null, ok: Summen sind von heute}; null = kein Gebiet in der Nähe gemeldet */
-  async function area(c) {
+  async function area(c, main) {
     index = await cached('json/index.json');
-    const r = (index?.resorts || []).filter((x) => x.location).map((x) => ({ x, d: distKm(x, c) })).filter((x) => x.d < 12).sort((a, b) => a.d - b.d)[0]?.x; if (!r) return null;
+    const r = (index?.resorts || []).filter((x) => x.location).map((x) => ({ x, d: distKm(x, c) })).filter((x) => x.d < 12 || x.x.id === main).sort((a, b) => (b.x.id === main) - (a.x.id === main) || a.d - b.d)[0]?.x; if (!r) return null;
     const d = hasDetails(r) ? await cached(r.details) : null;
     return { r, d: usable(d) && (d.lifts?.length || d.slopes?.length) ? d : null, ok: current(r.checked_at) && !(d && !usable(d)) }; // veraltete Einzelmeldungen: auch die Summen sind alt
   }
@@ -96,8 +104,9 @@ const Status = (() => {
     const got = (await Promise.all(near.map(async ({ r }) => { const d = await cached(r.details); return d?.lifts?.length && usable(d) ? { r, d } : null; }))).filter(Boolean);
     if (!got.length) return null;
     const m = match(got.map((x) => x.d), pistes, lifts); if (m.hit < Math.min(3, got.reduce((n, x) => n + x.d.lifts.length, 0))) return null; // kleine Gebiete haben oft nur ein oder zwei Lifte
+    const h = m.home.map(([p, i]) => [Math.hypot((p[0] - c[0]) * Math.cos(c[1] * Math.PI / 180), p[1] - c[1]) * 111, i]).sort((a, b) => a[0] - b[0])[0], main = h && h[1] >= 0 && h[0] < 3 ? got[h[1]].r.id : null;
     const open = [...m.lift.values()].filter((x) => x === 'open').length;
-    return { lift: m.lift, run: m.run, off: open < m.lift.size * 0.15, at: Math.min(...got.map((x) => Date.parse(x.d.updated_at || x.d.fetched_at))), sites: got.map(({ r }) => ({ name: r.name, url: SITES[r.id] || null })) };
+    return { main, lift: m.lift, run: m.run, off: open < m.lift.size * 0.15, at: Math.min(...got.map((x) => Date.parse(x.d.updated_at || x.d.fetched_at))), sites: got.map(({ r }) => ({ name: r.name, url: SITES[r.id] || null })) };
   }
   return { load, match, area, current, wall };
 })();

@@ -50,7 +50,7 @@ async function planPdf(r) {
     const note = (icon, head, sub, tm) => { font(26); const h = 60 + (sub ? lines(sub, W).length * 36 : 0) + 24; box(h); x.fillStyle = '#fff0fb'; x.fillRect(PDF_M - 10, y - 8, PDF_W - 2 * PDF_M + 20, h); dot(icon, icon === '★' || icon === '●' ? '#8a0068' : '#fff'); if (tm) time(tm); const y0 = y; y += 6; text(head, 32, { b: 1, x: X, w: W }); if (sub) text(sub, 26, { x: X, w: W, col: '#374151' }); y = Math.max(y, y0 + h) + 12; };
     for (const s of r.steps) {
       const st = (v) => (v === 'unknown' ? ' · ' + t('planUnk') : v === 'closed' ? ' · ' + t('planShut') : ''), min = fmtDur((s.t1 - s.t0) * 1000);
-      if (s.k === 'run') {
+      if (s.k === 'walk') { box(90); dot('→', '#6b7280'); time(min); text(walkText(s), 30, { b: 1, x: X, w: W }); } else if (s.k === 'run') {
         font(28, 700); let rows = 1, px = X; const tags = s.parts.map((p) => { const l = (p.label && p.name && p.label !== p.name ? p.label + ' ' + p.name : p.label || t('planPiste' + p.grade)).slice(0, 44) + (p.st === 'unknown' ? ' ?' : p.st === 'closed' ? ' ✕' : ''), w = x.measureText(l).width + 28; if (px + w > X + W && px > X) { rows++; px = X; } const o = { l, w, px, row: rows - 1, g: p.grade }; px += w + 10; return o; });
         box(rows * 52 + 70); dot('↓', '#ff1fc7'); time(min);
         for (const g of tags) { x.fillStyle = PISTE_COL[g.g]; x.fillRect(g.px, y + 4 + g.row * 52, g.w, 44); font(28, 700); x.fillStyle = '#fff'; x.fillText(g.l, g.px + 14, y + 36 + g.row * 52); }
@@ -61,7 +61,7 @@ async function planPdf(r) {
       }
       rule();
       if (!paused && s.d1 >= mid - 1) { paused = true; if (r.other) note('●', t('famMeet') + ': ' + r.pause.name, r.waitH > 1 / 60 ? t('famWait', { t: fmtDur(r.waitH * 3600000) }) : '', r.brk ? '45 min' : ''); else note('☕', t('planPause') + (r.pause ? ': ' + r.pause.name : ''), r.pause?.tip ? t('tip_' + r.pause.tip) : '', '45 min'); }
-      while (tips.length && tips[0].d <= s.d1 + 1) { const q = tips.shift(); note('★', t('planTip') + ': ' + q.name, t('tip_' + q.id)); }
+      while (tips.length && tips[0].d <= s.d1 + (s.k === 'run' ? 1 : 250)) { const q = tips.shift(); note('★', t('planTip') + ': ' + q.name, t('tip_' + q.id)); }
     }
   } else if (r.pois?.length) { page(); text(t('planOnWay'), 44, { b: 1 }); y += 10; for (const p of r.pois.slice(0, 20)) text(`${p.name}${p.ele ? ' (' + fmtN(p.ele) + ' m)' : ''}`, 30); }
 
@@ -85,7 +85,7 @@ function drawPdfMap(x, r, X, Y, W, H) { // eigene Zeichnung: umliegende Pisten b
   x.globalAlpha = 0.35; for (const q of ROUTES.values()) if (q.kind === r.kind && near(q.b)) line(q.ll, r.kind === 'p' ? PISTE_COL[q.grade] : '#64748b', 3);
   if (r.kind === 'p') for (const l of LIFTS.values()) if (near(l.b)) line(l.ll, '#111', 2, [8, 6]);
   x.globalAlpha = 1;
-  const segs = r.steps ? r.steps.map((s) => ({ lift: s.k !== 'run', ll: lineAt(r, s.d0, s.d1) })).filter((s) => s.ll.length > 1) : [{ ll: r.ll }];
+  const segs = r.steps ? r.steps.map((s) => ({ lift: s.k !== 'run' && s.k !== 'walk', ll: lineAt(r, s.d0, s.d1) })).filter((s) => s.ll.length > 1) : [{ ll: r.ll }];
   for (const s of segs) line(s.ll, '#fff', 15);
   for (const s of segs) line(s.ll, ROUTE_COL, s.lift ? 5 : 8, s.lift ? [16, 12] : []);
   for (const s of segs) { // Pfeile in Fahrtrichtung
@@ -93,7 +93,7 @@ function drawPdfMap(x, r, X, Y, W, H) { // eigene Zeichnung: umliegende Pisten b
   }
   x.textAlign = 'center';
   let n = 0; const used = [];
-  for (const s of r.steps || []) if (s.k !== 'run') { // Nummern an den Talstationen, bei mehrfacher Benutzung nebeneinander
+  for (const s of r.steps || []) if (s.k !== 'run' && s.k !== 'walk') { // Nummern an den Talstationen, bei mehrfacher Benutzung nebeneinander
     let [a, c] = P(lineAt(r, s.d0, s.d1)[0] || r.ll[0]); while (used.some((u) => Math.hypot(u[0] - a, u[1] - c) < 36)) a += 36; used.push([a, c]);
     x.beginPath(); x.arc(a, c, 18, 0, 7); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 4; x.strokeStyle = ROUTE_COL; x.stroke(); x.font = '800 20px system-ui, sans-serif'; x.fillStyle = '#111'; x.fillText(++n, a, c + 7);
   }

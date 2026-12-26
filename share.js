@@ -43,18 +43,19 @@ const lvl = (v) => (Number.isInteger(v) ? num(v, 1, 4) : null);
 function routeLink(r) {
   if (r.plan === 'ski') {
     const [a, b] = r.group ? [r.other, r] : [r, r.other], m = r.meet, n = Math.round;
-    return linkUrl(['s', r.place.name, ...r.place.c, r.ask, r.group || 0, b ? [m.type, m.name || '', ...m.c, n(m.a.d), n(m.a.t), n(m.b.d), n(m.b.t)] : 0], [a.code.length, ...a.code, ...(b ? b.code : [])]);
+    return linkUrl(['s', noPlace(r) ? '' : r.place.name, ...(noPlace(r) ? r.place.c.map((v) => +v.toFixed(2)) : r.place.c), r.ask, /* eigener Standort: nur ungefähr */ r.group || 0, b ? [m.type, m.name || '', ...m.c, n(m.a.d), n(m.a.t), n(m.b.d), n(m.b.t)] : 0], [a.code.length, ...a.code, ...(b ? b.code : [])]);
   }
-  if (r.plan === 'walk') return linkUrl(['w', r.area, r.place.name, ...r.place.c, r.ask, r.via, r.gain, +r.walkH.toFixed(3), r.miss || 0, r.maxSac || 0], packLine(r.ll, r.alts));
+  if (r.plan === 'walk') return linkUrl(['w', r.area, noPlace(r) ? '' : r.place.name, ...(noPlace(r) ? r.ll[0] : r.place.c), r.ask, r.via, r.gain, +r.walkH.toFixed(3), r.miss || 0, r.maxSac || 0, r.ll.length], packLine(r.ll, r.alts)); // Punktzahl: erkennt abgeschnittene Links
   return linkUrl(['t', r.plan ? r.area : area, r.id, +r.ll[0][0].toFixed(4), +r.ll[0][1].toFixed(4)]);
 }
+const noPlace = (r) => !r.place?.name || r.place.name === t('yourLocation') || r.place.name === t('sharedRoute'); // der eigene Standort bleibt privat
 const canShare = (r) => (r.plan === 'ski' || r.plan === 'walk' ? !!r.ask && (r.plan === 'walk' ? !!r.walkH : !!r.code) : true); // vor diesem Update gespeicherte Routen haben noch keine Angaben
 const shareBtn = (r) => (canShare(r) ? `<button class="btn alt wide" id="dShare">🔗 ${t('shareRoute')}</button>` : '');
 function bindShare(r) {
   if (!$('dShare')) return;
   $('dShare').onclick = () => {
     const h = fmtDur((r.plan === 'match' ? r.fullH : totalH(r)) * 3600000);
-    let text = r.plan === 'ski' ? t('shareSki', { p: r.place.name, t: h, d: fmtDist(r.stat.runM), l: r.stat.lifts }) : t('shareTour', { p: title(r), d: fmtDist(r.len), u: fmtN(r.gain), t: h });
+    let text = r.plan === 'ski' ? t('shareSki', { p: noPlace(r) ? r.steps.find((x) => x.name)?.name || APP.name : r.place.name, t: h, d: fmtDist(r.stat.runM), l: r.stat.lifts }) : t('shareTour', { p: title(r), d: fmtDist(r.len), u: fmtN(r.gain), t: h });
     if (r.other) text += ` ${t('famMeet')}: ${r.pause.name}.`;
     if (r.kind === 's' || r.kind === 'n') text += ` ${t('shareLaw')}`;
     sendLink(title(r), text, routeLink(r));
@@ -62,26 +63,27 @@ function bindShare(r) {
 }
 async function sendLink(name, text, url) {
   if (navigator.share) { try { await navigator.share({ title: name, text, url }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
-  try { await navigator.clipboard.writeText(`${text}\n${url}`); toast(t('shareCopied')); return true; } catch {}
+  text = text.replace(/\s{2,}/g, ' '); try { await navigator.clipboard.writeText(`${text}\n${url}`); toast(t('shareCopied')); return true; } catch {}
   openDialog(`<h2>${t('shareManual')}</h2><textarea id="lnk" rows="5" readonly>${esc(text + '\n' + url)}</textarea><button class="btn wide" id="lnkOk">${t('close')}</button>`);
-  $('lnk').onclick = () => $('lnk').select(); $('lnkOk').onclick = closeDialog;
+  $('lnk').onclick = () => $('lnk').select(); $('lnkOk').onclick = () => { closeDialog(); if (!isOnboarded()) onboarding(0); };
   return true;
 }
 
 /* Link öffnen. Liefert true, wenn einer da war. */
 let linkOpened = false; // dann fragt die App erst später nach einer abgebrochenen Aufnahme, gesichert bleibt sie
 function openLink(href) {
-  const m = /#s=([\w-]+)(?:\.([\w-]+))?/.exec(href); if (!m) return false;
+  const m = /#s=([\w-]+)(?:\.([\w-]+))?/.exec(href);
+  if (!m) { if (!/#s=/.test(href)) return false; if (location.hash) history.replaceState(null, '', location.pathname + location.search); toast(t('shareBad'), 6000); return false; }
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   const d = unpackLink(m[1]);
-  if (rec) { toast(t('recNote')); return true; } // laufende Aufnahme nicht stören
+  if (rec) { toast(t('linkBusy'), 7000); return true; } // laufende Aufnahme nicht stören
   const sport = d && (d[0] === 's' ? 'ski' : 'wt'.includes(d[0]) ? d[1] : null); // Sportart der anderen App: Link dort öffnen, auch alte Links von vor der Teilung
   if (sport && Object.hasOwn(AREAS, sport) && !isMine(sport)) { location.replace(appUrl(OTHER) + m[0]); return true; }
-  const ok = d && ({ s: openSkiLink, w: openWalkLink, t: openTourLink, f: openFriendLink })[d[0]]?.(d, unpackNums(m[2] || ''));
+  const by = new Map([['s', openSkiLink], ['w', openWalkLink], ['t', openTourLink], ['f', openFriendLink]]), ok = d && by.get(d[0])?.(d, unpackNums(m[2] || ''));
   if (ok) linkOpened = true; else toast(t('shareBad'), 6000);
   return !!ok;
 }
-async function mapLoaded() { for (let i = 0; i < 150 && !mapReady; i++) await new Promise((r) => setTimeout(r, 100)); await placesReady; return mapReady && !!PLACES; }
+async function mapLoaded() { for (let i = 0; i < 150 && !mapReady; i++) await new Promise((r) => setTimeout(r, 100)); startPlaces(); await placesReady; return mapReady && !!PLACES; }
 function useArea(a) { selected = null; setSel(null); setArea(a); showTab('map'); }
 const loadingDialog = () => openDialog(`<h2>${t('shareLoading')}</h2><div class="bar"><i style="width:40%"></i></div>`);
 function linkFailed() { closeDialog(); toast(t('shareGone'), 7000); if (!isOnboarded()) onboarding(0); }
@@ -89,12 +91,13 @@ function linkFailed() { closeDialog(); toast(t('shareGone'), 7000); if (!isOnboa
 /* Angaben prüfen; was fehlt oder unbekannt ist, bekommt einen üblichen Wert */
 function readAsk(a, area, place, c) {
   a = a && typeof a === 'object' ? a : {}; const known = PLAN_PREFS[area === 'ski' ? 'ski' : 'walk'], prefs = Array.isArray(a.prefs) ? known.filter((p) => a.prefs.includes(p)) : [], level = lvl(a.level) || 2, level2 = lvl(a.level2);
-  return { area, place: { name: str(place, 60) || '?', c }, level, hours: num(a.hours, 1, 8) || 4, prefs, brk: !!a.brk, start: str(a.start, 40) || null, starts: null, seed: Number.isInteger(num(a.seed, 1, 999)) ? a.seed : 1, two: !!level2, level2: level2 || Math.max(1, level - 1) };
+  return { area, place: { name: str(place, 60) || t('sharedRoute'), c }, level, hours: num(a.hours, 1, 8) || 4, prefs, brk: !!a.brk, start: str(a.start, 40) || null, starts: null, seed: Number.isInteger(num(a.seed, 1, 999)) ? a.seed : 1, two: !!level2, level2: level2 || Math.max(1, level - 1) };
 }
 async function openShared(area, make) {
   loadingDialog(); useArea(area); if (!(await mapLoaded())) return linkFailed();
   let r = null; try { r = await make(); } catch (e) { console.error(e); }
   if (!r) return linkFailed();
+  for (const x of [r, r.other]) if (x) { x.shared = true; if (x.place.name === t('sharedRoute')) x.name = t('sharedRoute'); } // ohne Ortsnamen: neutraler Titel
   closeDialog(); focus = { name: r.place.name, c: r.place.c }; savePlan(r); showPlan(r); recheck(r);
 }
 function openSkiLink([, place, lon, lat, ask, group, meet], nums) {
@@ -113,8 +116,9 @@ function openSkiLink([, place, lon, lat, ask, group, meet], nums) {
   });
   return true;
 }
-function openWalkLink([, a, place, lon, lat, ask, via, up, h, miss, sac], nums) {
+function openWalkLink([, a, place, lon, lat, ask, via, up, h, miss, sac, n], nums) {
   const c = spot(lon, lat), line = unpackLine(nums);
+  if (n !== undefined && line?.ll.length !== n) return false; // abgeschnitten; ältere Links nennen keine Punktzahl
   if (!['wandern', 'trail'].includes(a) || !c || !line || num(up, 0, 1e4) === null || !num(h, 0.05, 48)) return false;
   openShared(a, async () => {
     const near = (p) => Math.abs(p[1] - c[1]) < 0.25 && Math.abs(p[0] - c[0]) < 0.35 && nearestOnLine([p[0], p[1]], line.ll).d < 90;
@@ -124,7 +128,7 @@ function openWalkLink([, a, place, lon, lat, ask, via, up, h, miss, sac], nums) 
   return true;
 }
 function openTourLink([, a, id, lon, lat]) {
-  const c = spot(lon, lat); if (!AREAS[a]?.kinds.length || !/^[a-z]\w{1,20}$/.test(id) || !c) return false;
+  const c = spot(lon, lat); if (typeof a !== 'string' || !Object.hasOwn(AREAS, a) || !AREAS[a].kinds.length || !/^[a-z]\w{1,20}$/.test(id) || !c) return false;
   (async () => {
     loadingDialog(); useArea(a); if (!(await mapLoaded())) return linkFailed();
     await Promise.all([loadBox(c[0] - 0.3, c[1] - 0.3, c[0] + 0.3, c[1] + 0.3), isWalk() ? loadWays('long') : loadChunk('long')]);
@@ -142,7 +146,7 @@ let rankBy = RANKS[0];
 function myId() { if (!profile.fid) { profile.fid = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(36).padStart(2, '0')).join(''); saveProfile(); } return profile.fid; }
 function myStats(now = Date.now()) {
   const s = { season: seasonOf(now), down: 0, up: 0 }, days = new Set();
-  for (const x of store.get('sr.tours', [])) {
+  for (const x of readTours()) {
     if (x.sim || seasonOf(x.date) !== s.season) continue;
     days.add(new Date(x.date).toDateString()); if (x.area === 'ski') s.down += x.runVert || 0; else s.up += x.up || 0;
   }
@@ -170,7 +174,11 @@ function bindFriends() {
     rmArm = null; store.set('sr.friends', friends().filter((f) => f.id !== b.dataset.rm)); renderLog();
   }));
   $('frInvite').onclick = () => (profile.name ? invite() : askName(invite));
-  $('frOpen').onclick = () => { if (!openLink($('frLink').value)) toast(t('shareBad')); };
+  $('frOpen').onclick = () => {
+    const v = $('frLink').value.trim(), hz = /#m=\S+/.exec(v); if (!v) return $('frLink').focus();
+    if (hz) { location.hash = hz[0]; $('frLink').value = ''; return openHazardLink(); }
+    if (!openLink(v)) toast(t('shareBad'), 6000);
+  };
 }
 function invite() { const s = myStats(); return sendLink(APP.name, t('frText_' + APP.id), linkUrl(['f', myId(), profile.name, s.season, s.days, s.down, s.up, Date.now()])); }
 function askName(then) {
@@ -183,19 +191,21 @@ function openFriendLink([, id, name, season, days, down, up, at]) {
   if (!/^\w{8,24}$/.test(f.id) || [f.season, f.days, f.down, f.up, f.at].some((v) => v === null)) return false;
   if (f.id === profile.fid) { toast(t('frOwn'), 6000); if (!isOnboarded()) onboarding(0); return true; }
   const n = f.name || t('frFriend');
+  const twin = friends().find((x) => x.id !== f.id && x.name && x.name.toLowerCase() === f.name.toLowerCase()); // gleicher Name, andere Kennung: oft dieselbe Person mit neuem Handy oder Browser
   const add = () => {
-    const list = friends(), i = list.findIndex((x) => x.id === f.id);
+    const swap = twin && $('frSwap')?.checked, list = friends().filter((x) => !swap || x.id !== twin.id), i = list.findIndex((x) => x.id === f.id);
     if (i < 0) list.push(f); else if (list[i].at < f.at) list[i] = f; // ältere Links überschreiben keinen neueren Stand
-    store.set('sr.friends', list); showTab('log'); toast(t('frAdded', { n }));
+    const ok = store.set('sr.friends', list); showTab('log'); toast(ok ? t('frAdded', { n }) : t('storeFull'), ok ? 3500 : 7000);
   };
   openDialog(`<h2>${esc(t('frInvites', { n }))}</h2>
     <div class="stats">${RANKS.map((k) => `<div class="stat"><b>${rankVal(f, k)}</b><span>${t('frBy_' + k)}</span></div>`).join('')}</div>
     ${profile.name ? '' : `<label class="f">${t('yourName')}<input type="text" id="frName" maxlength="40"></label>`}
+    ${twin ? `<div class="q"><b>${esc(t('frSame', { n: twin.name }))}</b><label class="row"><input type="radio" name="frTwin" id="frSwap" checked> ${t('frReplace')}</label><label class="row"><input type="radio" name="frTwin"> ${t('frBoth')}</label></div>` : ''}
     <button class="btn wide" id="frYes">${t('frAccept')}</button><button class="btn alt wide" id="frAdd">${t('frOnly')}</button><button class="btn alt wide" id="frNo">${t('cancel')}</button><p class="hint">${t('frHow')}</p>`);
   const done = () => { closeDialog(); if (!isOnboarded()) onboarding(0); };
   $('frYes').onclick = async () => {
     if (!profile.name) { const v = $('frName').value.trim(); if (!v) { $('frName').focus(); return toast(t('frNeedName')); } profile.name = v; saveProfile(); renderAvatar(); }
-    closeDialog(); add(); await invite(); if (!isOnboarded() && $('dlg').hidden) onboarding(0);
+    add(); closeDialog(); await invite(); if (!isOnboarded() && $('dlg').hidden) onboarding(0);
   };
   $('frAdd').onclick = () => { add(); done(); };
   $('frNo').onclick = done;

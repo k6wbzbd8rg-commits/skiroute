@@ -46,16 +46,16 @@ function showLeg(k) {
     cur.geometry.coordinates.push(P[i].c);
   }
   map.getSource('speed').setData(fc(lines));
-  const st = R.steps, sub = l.k === 'all' ? fmtDate(R.x.date) : [l.n && l.n.join(', '), fmtMin(l.ms), `Ø ${fmtN(l.m / Math.max(1, l.ms) * 3600, 1)} km/h`].filter(Boolean).join(' · ');
+  const st = R.steps, sub = l.k === 'all' ? fmtDate(R.x.date) : [l.n && l.n.join(', '), fmtMin(l.ms), `Ø ${fmtN(l.m / Math.max(1, l.ms) * 3600, 1)} ${t('speedKmh')}`].filter(Boolean).join(' · ');
   $('sheetBody').innerHTML = `<div class="stack replay">
     <div class="row between"><button class="btn alt" id="rpPrev" aria-label="${t('prevPart')}" ${k ? '' : 'disabled'}>‹</button>
       <div class="rphead"><b>${legName(l)}</b><span class="small mut">${esc(sub)}</span></div>
       <button class="btn alt" id="rpNext" aria-label="${t('nextPart')}" ${k < R.legs.length - 1 ? '' : 'disabled'}>›</button></div>
-    <div class="row between"><div class="rpnow"><b id="rpV"></b> km/h</div><span class="small mut" id="rpAt"></span></div>
+    <div class="row between"><div class="rpnow"><b id="rpV"></b> ${t('speedKmh')}</div><span class="small mut" id="rpAt"></span></div>
     <div id="rpChart"></div>
     <input type="range" id="rpPos" min="0" max="${Math.max(1, Math.round(d.at(-1)))}" step="1" aria-label="${t('speedAt')}">
-    <div class="leg2">${SPEED_COL.map((c, i) => `<span><i style="background:${c}"></i>${i === 0 ? '< ' + st[0] : i === st.length ? '≥ ' + st.at(-1) : st[i - 1] + '–' + st[i]}</span>`).join('')}<span>km/h</span></div>
-    <button class="btn alt wide" id="rpPeak">${t('fastestPoint')} · ${fmtN(kmh[peak], 1)} km/h</button>
+    <div class="leg2">${SPEED_COL.map((c, i) => `<span><i style="background:${c}"></i>${i === 0 ? '< ' + st[0] : i === st.length ? '≥ ' + st.at(-1) : st[i - 1] + '–' + st[i]}</span>`).join('')}<span>${t('speedKmh')}</span></div>
+    <button class="btn alt wide" id="rpPeak">${t('fastestPoint')} · ${fmtN(kmh[peak], 1)} ${t('speedKmh')}</button>
     <p class="hint">${t('replayHint')}</p>
     ${k ? '' : `<div class="stack trim"><b>✂ ${t('trimTitle')}</b><p class="hint">${t('trimHint')}</p>
       <div class="row"><button class="btn alt" id="rpCutA" style="flex:1">${t('trimBefore')}</button><button class="btn alt" id="rpCutB" style="flex:1">${t('trimAfter')}</button></div></div>`}
@@ -77,7 +77,7 @@ function showLeg(k) {
     $('rpV').textContent = fmtN(kmh[i], 1); $('rpPos').value = Math.round(d[i]);
     $('rpAt').textContent = [fmtClock(p.t), p.a !== null ? fmtN(p.a) + ' m' : '', fmtDist(d[i])].filter(Boolean).join(' · ');
     $('rpX').setAttribute('x1', X(d[i])); $('rpX').setAttribute('x2', X(d[i])); $('rpDot').setAttribute('cx', X(d[i])); $('rpDot').setAttribute('cy', Y(kmh[i]));
-    R.pin.getElement().textContent = fmtN(kmh[i], 1) + ' km/h'; R.pin.setLngLat(p.c).addTo(map);
+    R.pin.getElement().textContent = fmtN(kmh[i], 1) + ' ' + t('speedKmh'); R.pin.setLngLat(p.c).addTo(map);
   };
   const near = (m) => { let a = 0, b = d.length - 1; while (b - a > 1) { const c = (a + b) >> 1; if (d[c] <= m) a = c; else b = c; } return m - d[a] < d[b] - m ? a : b; };
   R.tap = (c) => { let best = 0, bd = Infinity; P.forEach((p, i) => { const q = hav(p.c, c); if (q < bd) { bd = q; best = i; } }); at(best); };
@@ -112,7 +112,8 @@ function trimTour(x, i, j) {
   const share = (f) => { const whole = f(all); return whole ? f(pts) / whole : 0; }; // Anteil an der ganzen Aufnahme, gemessen an den gespeicherten Punkten
   const climb = (l, dir) => { const a = alts(l).map((v) => v * dir); return a.length ? gainOf(a) : 0; };
   const quiet = segs.filter((s) => s.k === 'lift' || s.k === 'pause');
-  const vmax = pts.reduce((m, p) => (quiet.some((s) => p.t >= s.t0 && p.t <= s.t1) ? m : Math.max(m, p.v ?? 0)), 0) || A.vmax;
+  const edge = (p) => (i > 0 && p.t - t0 < 6000) || (j < x.pts.length - 1 && t1 - p.t < 6000); // am Schnitt zählt das Tempo schon das Abgeschnittene mit
+  const vmax = pts.reduce((m, p) => (edge(p) || quiet.some((s) => p.t >= s.t0 && p.t <= s.t1) ? m : Math.max(m, p.v ?? 0)), 0) || A.vmax;
   const { ratio, ...keep } = x; // der Vergleich mit dem Plan galt für die ganze Aufnahme
   return { ...keep, date: i ? t0 : x.date, dur: t1 - t0, moving: t1 - t0 - sum('pause', 'ms'), pauseMs: sum('pause', 'ms'), runMs: sum('run', 'ms'), liftMs: sum('lift', 'ms'), segs,
     dist: Math.round(x.dist * share(len)), up: Math.round(x.up * share((l) => climb(l, 1))), down: Math.round(x.down * share((l) => climb(l, -1))), vmax: Math.min(x.vmax, vmax),
@@ -126,7 +127,7 @@ function trimDialog(x, i, j) {
     <button class="btn wide" id="dTrim">${t('trimDo')}</button><button class="btn alt wide" id="dCancel">${t('cancel')}</button>`);
   $('dCancel').onclick = closeDialog;
   $('dTrim').onclick = () => {
-    const tours = store.get('sr.tours', []), k = tours.findIndex((q) => q.id === x.id); if (k < 0) return closeDialog();
+    const tours = readTours(), k = tours.findIndex((q) => q.id === x.id); if (k < 0) return closeDialog();
     tours[k] = y; if (!store.set('sr.tours', tours)) return toast(t('storageFull'));
     closeDialog(); showTab('log'); openTour(y); toast(t('trimDone'));
   };
@@ -136,7 +137,7 @@ function bindDelete(b, id) {
   let armed = false;
   b.onclick = () => {
     if (!armed) { armed = true; b.textContent = t('tourDeleteSure'); b.classList.replace('alt', 'red'); return; }
-    if (!store.set('sr.tours', store.get('sr.tours', []).filter((x) => x.id !== id))) return;
+    if (!store.set('sr.tours', readTours().filter((x) => x.id !== id))) return;
     closeDialog(); renderLog(); toast(t('tourDeleted'));
   };
 }
