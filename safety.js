@@ -98,8 +98,9 @@ function lawAt(pts) {
   return { ...main, today: today.lv, next: next ? next.lv : null, part: main.part || !!(next?.lv && next.part), reg: main.reg || home, regions: found.size, all: [...found.keys()], old: !!main.lv && Date.now() - main.at > 3 * 3600000 };
 }
 const lawKind = (a = area, r = null) => (r?.kind === 's' || r?.kind === 'n' || a === 'skitour' || a === 'schneeschuh' || (a === 'ski' && r?.kind === 'p' && r.grade === 4) ? 'full' : a === 'wandern' || a === 'trail' ? 'high' : null);
+/* mix: Meter Gelände, blau, rot, schwarz, Skiroute oder Freeride (nicht gesichert), von Hand ergänzt. */
 /* Aufstieg praktisch ganz auf der Piste: gesicherter Bereich, solange sie geöffnet ist. Bei Stufe 5 gilt das nicht mehr. */
-const onPiste = (r) => !!(r?.piste && !r.hand && r.mix && r.mix[0] <= 0.05 * r.mix.reduce((a, b) => a + b, 0));
+const onPiste = (r) => !!(r?.piste && !r.hand && r.mix && r.mix[0] + r.mix[4] + (r.mix[5] || 0) <= 0.05 * r.mix.reduce((a, b) => a + b, 0));
 const steepOf = (r) => Math.max(r?.steep || 0, r?.terr || 0); // Spur und Gelände ringsum
 function lawAdvice(l, r) {
   if (!l.lv || (l.part && l.lv < LAW_WARN)) return 'none'; // teils unbekannt ist nicht „gering“
@@ -182,7 +183,7 @@ function lawForRoute(r) {
   const k = lawKind(area, r); if (k === 'full' && r.terr === undefined) terrainOf(r).then((s) => { if (s === undefined) return; const el = $('steepV'); if (el && selected && selected.id === r.id) { selected.terr = s; el.textContent = steepText(selected); } drawLawSlots(); });
   return k ? lawSlot('lawRoute', r.ll, { route: r, onlyHigh: k === 'high' }) : ''; }
 /* „24°“ für die Spur, „ab 35°“ wenn das Gelände steiler ist */
-const steepText = (r) => (r.terr > r.steep ? t('steepFrom', { s: r.terr }) : r.steep + '°');
+const steepText = (r) => (r.steep > 50 ? '> 50°' : r.terr > r.steep ? t('steepFrom', { s: r.terr }) : r.steep + '°'); // über 50° ist das Geländemodell zu grob für eine genaue Zahl
 function lawForList(c) { const k = lawKind(); return k ? lawSlot('lawList', [c], { onlyHigh: k === 'high' }) : ''; }
 
 /* Lawinenlage fürs PDF: mit Datum, weil das Blatt länger lebt als der Bericht */
