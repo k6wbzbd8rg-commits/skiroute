@@ -96,6 +96,16 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 
 **Neu bauen:** `tools/wege/README.md`. Der Service Worker behält Dateien unter `/data/` dauerhaft, neue Daten brauchen deshalb einen neuen Namen (`w2_`).
 
+## Skitouren vom Tal zum Gipfel
+
+`tours.js` zeigt ganze Aufstiege, auch entlang von Pisten. Sie stehen fertig in `data/t1_*.json` und werden mit `tools/touren` aus Skitouren und Pisten in OpenStreetMap zusammengesetzt. Mehrere Wege vom selben Ort auf denselben Gipfel bilden eine Gruppe und stehen in der Liste als ein Eintrag.
+
+- **Nicht vor Ort geprüft:** Die Wege sind berechnet. Was in OpenStreetMap fehlt, fehlt auch hier.
+- **Pistenregeln** (`rule_AT` usw. in `i18n.js`) gelten je Land, nicht je Skigebiet. Quelle: [DAV, Pistentouren in den Alpenländern](https://www.alpenverein.de/artikel/skitouren-auf-pisten-international_541eb00a-b52d-4894-ab1d-19100ce51223), Frankreich: [Leitfaden der Skigebiete](https://www.anmsm.fr/sites/default/files/inline-files/Guide_FNSSDS_ParcoursSkiRandonn%C3%A9e_Automne2022.pdf). Eine freie Quelle dafür, welches Gebiet wann was erlaubt, gibt es nicht.
+- **Italien:** Pistenaufstiege stehen in der Liste mit Verbotshinweis und werden im Planer nicht vorgeschlagen.
+- **Von Hand:** `tools/touren/von-hand.json`, bisher nur der Aufstieg unter der Gondel auf die Hohe Salve.
+- **Neu bauen:** `tools/touren/README.md`. Neue Daten brauchen einen neuen Namen (`t2_`), weil `/data/` auf dem Gerät gespeichert bleibt.
+
 ## Test
 
 `node tests/apps.cjs` prüft die Aufteilung in zwei Apps, Weiterleitung von Links und Übernahme bisheriger Daten.
@@ -107,5 +117,7 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 `node tests/offen.cjs` prüft offene, geschlossene und unbekannte Pisten, alte Meldungen und den Neuschnee-Hinweis.
 
 `node tests/sperren.cjs` prüft Klammen, Öffnungszeiten, Schweizer Sperren, Schnee und Umwege.
+
+`node tests/touren.cjs` prüft Daten und Anzeige der Skitouren-Aufstiege.
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).

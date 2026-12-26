@@ -301,12 +301,15 @@ function setTerrain(on) {
 
 /* Routen im Kartenausschnitt */
 let lastList = [], focus = null; // focus = {name, c:[lon,lat]}
+let refreshNo = 0;
 async function refreshRoutes() {
   if (!mapReady || !PLACES) return;
+  const no = ++refreshNo;
   const z = map.getZoom(), b = map.getBounds();
   const A = AREAS[area];
   if (z < 8 || A.soon) { map.getSource('routes').setData(fc([])); map.getSource('lifts').setData(fc([])); lastList = []; drawShut(); if (mode === 'map' && !selected) renderSheet(); return; }
   await loadBox(b.getWest() - 0.1, b.getSouth() - 0.1, b.getEast() + 0.1, b.getNorth() + 0.1);
+  if (no !== refreshNo) return; // die Karte wurde inzwischen bewegt, der neuere Aufruf zählt
   const w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
   const feats = [], list = [];
   for (const r of ROUTES.values()) {
