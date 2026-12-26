@@ -1,7 +1,7 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
-const V = 'sr-v15'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
+const V = 'sr-v16'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
-const CORE = ['./', 'index.html', 'touren/', 'touren/index.html', 'touren/icon.svg', 'style.css', 'apps.js', 'app.js', 'planner.js', 'status.js', 'open.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'gorges.js', 'closures.js', 'track.js', 'replay.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
+const CORE = ['./', 'index.html', 'touren/', 'touren/index.html', 'touren/icon.svg', 'style.css', 'theme.js', 'apps.js', 'app.js', 'planner.js', 'status.js', 'open.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'gorges.js', 'closures.js', 'track.js', 'replay.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
 const CORE_URLS = new Set(CORE.map((u) => new URL(u, self.registration.scope).href));
 const WAIT = 3000;             // so lange darf das Netz brauchen, danach startet die gespeicherte Fassung
 const fromCache = new Set();   // Seiten, die gespeichert gestartet sind: alle ihre Dateien kommen aus derselben Fassung

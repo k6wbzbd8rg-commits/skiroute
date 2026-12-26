@@ -18,7 +18,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   check('Beide index.html haben denselben Inhalt', body('index.html') === body('touren/index.html'));
   const core = eval(/const CORE = (\[.*?\]);/s.exec(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'))[1]);
   check('Offline-Dateien gibt es alle', core.every((f) => fs.existsSync(path.join(ROOT, f))));
-  const scripts = [...body('index.html').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+  const scripts = [...fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
   check('Alle Skripte sind offline verfügbar', scripts.every((f) => core.includes(f)), scripts.filter((f) => !core.includes(f)).join());
 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

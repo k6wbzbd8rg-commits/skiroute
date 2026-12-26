@@ -470,8 +470,8 @@ function profileChart(cv, info, r) {
   const X = (v) => 44 + (w - 52) * v / tot, Y = (a) => h - 18 - (h - 28) * (a - lo + pad) / (hi - lo + 2 * pad);
   const deg = (i) => Math.atan2(Math.abs(alts[i] - alts[i - 1]), Math.max(1, d[i] - d[i - 1])) / rad;
   for (let i = 1; i < ll.length; i++) { c.fillStyle = steepCol(deg(i)); c.beginPath(); c.moveTo(X(d[i - 1]), Y(alts[i - 1])); c.lineTo(X(d[i]), Y(alts[i])); c.lineTo(X(d[i]), h - 18); c.lineTo(X(d[i - 1]), h - 18); c.fill(); }
-  c.strokeStyle = '#f1f5fb'; c.lineWidth = 1.5; c.beginPath(); ll.forEach((_, i) => (i ? c.lineTo(X(d[i]), Y(alts[i])) : c.moveTo(X(d[i]), Y(alts[i])))); c.stroke();
-  c.fillStyle = '#93a3bd'; c.font = '11px system-ui';
+  const css = getComputedStyle(cv); c.strokeStyle = css.getPropertyValue('--ink'); c.lineWidth = 1.5; c.beginPath(); ll.forEach((_, i) => (i ? c.lineTo(X(d[i]), Y(alts[i])) : c.moveTo(X(d[i]), Y(alts[i])))); c.stroke();
+  c.fillStyle = css.getPropertyValue('--mut'); c.font = '11px system-ui';
   c.fillText(fmtN(Math.round(hi)) + ' m', 2, Y(hi) + 4); c.fillText(fmtN(Math.round(lo)) + ' m', 2, Y(lo) + 4);
   c.textAlign = 'right'; c.fillText(fmtDist(tot), w - 4, h - 4);
   const legend = `<span class="leg2"><span><i style="background:#7fb77e"></i>&lt;10°</span><span><i style="background:#e8c547"></i>10–20°</span><span><i style="background:#f08a24"></i>20–30°</span><span><i style="background:#d7263d"></i>&gt;30°</span></span>`;
@@ -485,6 +485,8 @@ function profileChart(cv, info, r) {
   cv.onpointermove = pick; cv.onpointerdown = pick;
   cv.onpointerleave = () => { profMarker && profMarker.remove(); info.innerHTML = legend; };
 }
+
+addEventListener('themechange', () => { if ($('prof') && selected) profileChart($('prof'), $('profInfo'), selected); });
 
 /* ---------- Suche: Orte, Gipfel, Hütten, Routen ---------- */
 const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[-–'’.\s]+/g, ' ').trim(); // „franz senn“ findet „Franz-Senn-Hütte“
@@ -958,6 +960,7 @@ function renderProfile() {
   $('pProfile').innerHTML = `<div class="inner">
     <h1>${t('tab_profile')}</h1>
     <label class="f">${t('yourName')}<input type="text" id="pName" maxlength="40" value="${esc(profile.name)}"></label>
+    <div class="card stack"><h3 id="thT">${t('theme')}</h3><div class="seg" id="pTheme" role="group" aria-labelledby="thT">${THEMES.map((k) => `<button data-v="${k}" aria-pressed="${themePick === k}">${t('theme_' + k)}</button>`).join('')}</div><p class="hint">${t('themeHint')}</p></div>
     <div class="card stack"><h3>${t('levelsTitle')}</h3><p class="hint">${t('levelsHint')}</p>
       ${areasOf(APP, false).map(([a, A]) => `<div class="stack" style="gap:6px"><b>${A.em} ${t('area_' + a)}</b><div class="lvl" data-a="${a}">${[1, 2, 3, 4].map((l) => `<button data-l="${l}" aria-pressed="${levelOf(a) === l}">${t('level' + l)}</button>`).join('')}</div></div>`).join('')}
     </div>
@@ -970,6 +973,7 @@ function renderProfile() {
   $('oGo').onclick = () => goOther();
   $('pName').oninput = (e) => { profile.name = e.target.value.trim(); saveProfile(); renderAvatar(); };
   $('pProfile').querySelectorAll('.lvl').forEach((g) => (g.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; profile.levels[g.dataset.a] = +b.dataset.l; profile.progress[g.dataset.a] = 0; saveProfile(); renderProfile(); refreshRoutes(); }));
+  $('pTheme').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setTheme(b.dataset.v); $('pTheme').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
   $('pLang').onchange = (e) => setLang(e.target.value);
   $('pGeo').onclick = () => locate(false);
   if ($('pFounder')) $('pFounder').onclick = () => { profile.founder = 383 + Math.floor(Math.random() * 40); saveProfile(); renderProfile(); };
