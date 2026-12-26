@@ -100,6 +100,7 @@ function decodeChunk(d) {
     // Touren bergauf ausrichten, Pisten bergab
     if (!loop && alts.length === ll.length && (r.k === 'p' ? alts[0] < alts.at(-1) : alts[0] > alts.at(-1))) { ll = ll.reverse(); alts = alts.reverse(); [from, to] = [to, from]; }
     const rt = { id: r.i, kind: r.k, name: r.n || null, ref: r.r || null, osm: r.d || null, from, to, desc: r.ds || null, len: r.len, gain: gainOf(alts) || r.up, top: r.top, ll, alts, extra: (r.x || []).map(decLine), b: r.b, loop };
+    tourExtras(rt, r); // tours.js
     analyse(rt);
     ROUTES.set(r.i, rt);
   }
@@ -107,6 +108,7 @@ function decodeChunk(d) {
 }
 function loadChunk(key) {
   if (key.startsWith('w1_')) return loadWays(key.slice(3)); // zusätzlicher Weg aus der Suche
+  if (key.startsWith('t1_')) return loadTours(key);
   if (!CHUNKS[key]) CHUNKS[key] = getJSON(key === 'long' ? 'data/long.json' : `data/c_${key}.json`).then((d) => { if (d) decodeChunk(d); return true; });
   return CHUNKS[key];
 }
@@ -116,7 +118,7 @@ function keysFor(w, s, e, n) {
   for (let x = Math.floor(w / c); x <= Math.floor(e / c); x++) for (let y = Math.floor(s / c); y <= Math.floor(n / c); y++) if (PLACES.chunks[x + '_' + y]) out.push(x + '_' + y);
   return out;
 }
-const loadBox = (w, s, e, n) => Promise.all(keysFor(w, s, e, n).map(isWalk() ? loadWays : loadChunk));
+const loadBox = (w, s, e, n) => Promise.all(keysFor(w, s, e, n).map(isWalk() ? loadWays : area === 'skitour' ? loadTours : loadChunk));
 
 /* Schwierigkeit: eigene Bewertung aus Höhenmetern, Steilheit, Höhe und OSM-Angabe */
 function analyse(r) {
@@ -309,18 +311,19 @@ async function refreshRoutes() {
   const feats = [], list = [];
   for (const r of ROUTES.values()) {
     if (!A.kinds.includes(r.kind) || r.b[2] < w || r.b[0] > e || r.b[3] < s || r.b[1] > n) continue;
+    if (area === 'skitour' && tourKind !== 'all' && !!r.piste !== (tourKind === 'piste')) continue;
     const fit = fitOf(r);
     const st = area === 'ski' ? openSt('run', r.id) : null; // null: für diese Gegend gibt es keine Meldungen
     const dim = st ? st === 'unknown' : showAll ? false : fit === 'hard';
     feats.push(lineF(r.ll, { id: r.id, col: area === 'ski' ? PISTE_COL[r.grade] : (fit === 'hard' ? '#6b7280' : GRADE_COL[r.grade]), dim, st }));
     for (const x of r.extra) feats.push(lineF(x, { id: r.id, col: (area === 'ski' ? PISTE_COL : GRADE_COL)[r.grade], dim, st }));
-    list.push(r);
+    if (!TOUR_HIDE.has(r.id)) list.push(r);
   }
   map.getSource('routes').setData(fc(feats));
   const lifts = [];
   if (A.lifts && z >= 10.5) for (const l of LIFTS.values()) if (!(l.b[2] < w || l.b[0] > e || l.b[3] < s || l.b[1] > n)) lifts.push(lineF(l.ll, { st: openSt('lift', l.id) }));
   map.getSource('lifts').setData(fc(lifts));
-  lastList = list; openWatch(); drawShut(); if (isWalk()) loadWaysIndex();
+  lastList = list; openWatch(); drawShut(); if (isWalk()) loadWaysIndex(); if (area === 'skitour') loadTourIndex();
   if (mode === 'map' && !selected) renderSheet();
 }
 
@@ -386,8 +389,8 @@ function renderSheet() {
   const z = mapReady ? map.getZoom() : 0;
   if (z < 8 || !lastList.length) {
     body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2><p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>
-      <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${planTeaser()}</div>`;
-    bindTeaser();
+      <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${z < 8 ? '' : tourKindBar()}${planTeaser()}</div>`;
+    bindTeaser(); bindTourKind(body);
     $('sLoc').onclick = () => locate(true); $('sSearch').onclick = () => { $('q').focus(); };
     return;
   }
@@ -397,6 +400,7 @@ function renderSheet() {
   const order = { fit: 0, up: 1, hard: 2 };
   const shut = (x) => (area === 'ski' && openSt('run', x.r.id) === 'closed' ? 1 : 0);
   list.sort((a, b) => shut(a) - shut(b) || order[a.f] - order[b.f] || (b.r.name ? 1 : 0) - (a.r.name ? 1 : 0) || a.d - b.d);
+  list = onePerGroup(list);
   const nFit = list.filter((x) => x.f !== 'hard').length;
   const shown = (showAll ? list : list.filter((x) => x.f !== 'hard')).slice(0, 80);
   const head = focus ? t('toursAround', { n: fmtN(list.length), p: esc(focus.name) }) : t('toursHere', { n: fmtN(list.length) });
@@ -407,9 +411,10 @@ function renderSheet() {
     ${planTeaser()}
     <p class="hint">${t('forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
-    <div class="list">${shown.map(({ r, d }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
+    ${tourKindBar()}
+    <div class="list">${shown.map(({ r, d, more }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${fmtDist(r.len)} · ↑ ${fmtN(r.gain)} m · ${fmtDur(expectedH(r) * 3600000)}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
     <p class="hint">${t('dataNote')}</p></div>`;
-  bindTeaser();
+  bindTeaser(); bindTourKind(body);
   body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
   body.querySelectorAll('.ritem').forEach((b) => (b.onclick = () => openRoute(b.dataset.id)));
 }
@@ -442,6 +447,7 @@ function renderDetail() {
       <div class="stat"><b>${r.steep}°</b><span>${t('steepest')}</span></div>
       <div class="stat"><b>${r.loop ? t('loop') : t('oneWay')}</b><span>${t('type')}</span></div>
     </div>
+    ${tourInfo(r)}
     ${openForRoute(r)}
     ${shutForRoute(r)}
     ${lawForRoute(r)}
@@ -452,8 +458,8 @@ function renderDetail() {
     ${Math.abs(exp - base) > 0.05 ? `<p class="hint">${t('paceNote', { a: fmtDur(base * 3600000), b: fmtDur(exp * 3600000) })}</p>` : ''}
     ${r.desc ? `<p class="small mut">${esc(r.desc)}</p>` : ''}
     ${gpxBtn()}
-    <p class="hint">${t('safetyShort')} · <a href="https://www.openstreetmap.org/${r.id[0] === 'r' ? 'relation' : 'way'}/${r.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a></p></div>`;
-  bindShare(r);
+    <p class="hint">${t('safetyShort')} · ${sourceLink(r)}</p></div>`;
+  bindShare(r); bindTourInfo(body);
   $('dClose').onclick = () => { selected = null; setSel(null); renderSheet(); };
   $('dNav').onclick = () => { navRoute = r; showTab('rec'); };
   $('d3d').onclick = () => { if (!terrainOn) setTerrain(true); fitRoute(r, { pitch: 65, bearing: -20, maxZoom: 13.5, duration: 1600 }); };
