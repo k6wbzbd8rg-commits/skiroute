@@ -83,8 +83,9 @@ const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-1.j
 
   jobs.push(async () => { // Stufe steigt, während die App läuft
     const { page, state, ctx } = await open({ feed: { [D]: 2 }, init: { 'sr.lawWatch': { name: 'Ischgl', c: [10.3, 46.98] } } });
-    check('Stufe 2: keine Warnmeldung', await page.evaluate(() => $('toast').hidden)); state.feed[D] = 4;
-    await page.clock.runFor(36 * 60000); await page.waitForFunction(() => /4 von 5/.test($('toast').textContent), null, { timeout: 10000 }).then(() => check('Anstieg auf 4 wird gemeldet', true), () => check('Anstieg auf 4 wird gemeldet', false));
+    check('Stufe 2: keine Warnmeldung', await page.evaluate(() => !$('alarm'))); state.feed[D] = 4;
+    await page.clock.runFor(36 * 60000); await page.waitForFunction(() => /4 von 5/.test($('alarm')?.textContent), null, { timeout: 10000 }).then(() => check('Anstieg auf 4 wird gemeldet', true), () => check('Anstieg auf 4 wird gemeldet', false));
+    check('Warnung bleibt stehen, bis sie bestätigt ist', await page.evaluate(() => !!$('alarm'))); await page.click('#alarmOk'); check('Bestätigen schließt sie', await page.evaluate(() => !$('alarm')));
     await page.click('#tabs [data-t="safe"]'); await page.clock.runFor(16000); await shot(page, 'sicherheit');
     await ctx.close();
   });
@@ -105,6 +106,31 @@ const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-1.j
     const got = await page.evaluate(() => Object.fromEntries([['Ischgl', 10.29, 47.01], ['Davos', 9.84, 46.8], ['Garmisch', 11.1, 47.44], ['Chamonix', 6.87, 45.92], ['Kranjska Gora', 13.78, 46.45], ['Malbun', 9.61, 47.1], ['Hohe Salve', 12.2, 47.47], ['Sellajoch', 11.76, 46.51]].map(([n, x, y]) => [n, lawRegionsAt([x, y]).filter((r) => r.inside).map((r) => r.r.i).join('+')])));
     check('Orte liegen in der richtigen Region', /^AT-07/.test(got.Ischgl) && /^CH/.test(got.Davos) && /^DE-BY/.test(got.Garmisch) && /^FR/.test(got.Chamonix) && /^SI/.test(got['Kranjska Gora']) && /^AT-07/.test(got['Hohe Salve']) && /^IT-/.test(got.Sellajoch), JSON.stringify(got));
     await ctx.close(); });
+  /* Funde der 20 Tester vom 26.12.2026 */
+  jobs.push(async () => { // Trail ohne Bericht: nicht schweigen; andere Sportart darf die Skitour nicht mitnehmen
+    const { page, ctx } = await open({ area: 'trail' });
+    const id = await page.evaluate(() => { const r = lastList.find((x) => x.top > 1500); openRoute(r.id); return r.id; }); check('Trail ohne Bericht: Lage unbekannt', (await card(page, '#lawRoute .law'))?.cls === 'law none', id);
+    check('Trail ohne Bericht: Start fragt nach', await page.evaluate(async () => { const p = lawGate(selected); for (let i = 0; i < 50 && $('dlg').hidden; i++) await new Promise((r) => setTimeout(r, 20)); const ok = !!$('lawGo'); $('lawBack')?.click(); return ok && !(await p); }).catch((e) => e.message) === true);
+    await ctx.close();
+  });
+  jobs.push(async () => {
+    const { page, ctx } = await open({ feed: { [D]: 3 } });
+    const r = await page.evaluate(() => { const x = lastList.find((y) => y.kind === 's'); navRoute = selected = x; setArea('trail'); return [navRoute, selected, lawKind('trail', x)]; });
+    check('Wechsel der Sportart nimmt die Skitour nicht mit', r[0] === null && r[1] === null && r[2] === 'full');
+    const a = await page.evaluate(() => { const x = [...ROUTES.values()].find((y) => y.kind === 's' && y.steep < 30 && !y.piste), l = { lv: 3 }; const o = [lawAdvice(l, { ...x, terr: 0 }), lawAdvice(l, { ...x, terr: 35 })]; const p = { kind: 's', steep: 32, piste: true, mix: [0, 900, 100, 0, 0, 0] }; return [...o, lawAdvice({ lv: 4 }, p), lawAdvice({ lv: 5 }, p), lawAdvice({ lv: 4 }, { ...p, mix: [300, 700, 0, 0, 0, 0] }), lawAdvice({ lv: 1, part: true }, x)].join(); });
+    check('Rat nach Gelände, Piste und Lücken', a === 'warn,stop,warn,stop,stop,none', a);
+    const w = await page.evaluate(() => { store.del('sr.lawSeen'); lawNote(4, false, { reg: { i: 'A' }, all: ['A'] }); const x = !$('alarm'); lawNote(4, true, { reg: { i: 'A', n: 'A' } }); const y = !$('alarm'); lawNote(3, true, { reg: { i: 'B', n: 'B' } }); return [x, y, !!$('alarm')].join(); });
+    check('Andere Region warnt trotz früherer Warnung', w === 'true,true,true', w);
+    const h = await page.evaluate(() => { $('alarmOk').click(); const now = Date.now(); store.set('sr.hazards', [{ k: 'crevasse', c: [10.3, 46.98], at: now }, { k: 'cornice', c: [10.3003, 46.98], at: now + 1 }, { k: 'drift', c: [10.3, 46.9801], at: now - 5 * 864e5 }]);
+      rec = { hzOn: {} }; let n = 0; const f = alarm; const go = (c) => { hazardStep(c); if ($('alarm')) { n++; go.t = $('alarm').innerText; $('alarmOk').click(); } }; for (let i = 0; i < 10; i++) go([10.3001 + i * 1e-5, 46.98]); const once = n; go([10.31, 46.98]); go([10.3, 46.98]); rec = null; return [once, n, /spalte/i.test(go.t) && /wechte/i.test(go.t), /triebschnee/i.test(go.t)].join(); });
+    check('Meldungen: beide genannt, einmal je Annäherung, alte still', h === '1,2,true,false', h);
+    await ctx.close();
+  });
+  jobs.push(async () => { // Route für mich schlägt nichts vor, wovon die App abrät
+    const { page, ctx } = await open({ feed: { [D]: 4 } });
+    const r = await page.evaluate(async () => { const o = []; for (const level of [2, 3, 4]) for (const hours of [3, 5]) { const x = await makeMatch({ area: 'skitour', place: { name: 'x', c: [10.3, 46.98] }, level, hours, seed: 1 }); o.push(!x || x.none || lawAdvice(lawAt(x.ll), x)); } return o; });
+    check('Stufe 4: kein Vorschlag, von dem abgeraten wird', !r.includes('stop'), r.join()); await ctx.close();
+  });
   await Promise.all([0, 1, 2].map(async () => { for (let j; (j = jobs.shift());) await j().catch((e) => check('Ablauf', false, e.message.split('\n')[0])); }));
   check('Keine Fehler in der Seite', !errors.length, errors.join(' | '));
   await browser.close(); server.close(); process.exit(bad ? 1 : 0);

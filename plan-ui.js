@@ -151,10 +151,11 @@ async function runPlan() {
     else if (m === 'walk') rt = await makeWalk(q);
     else rt = await makeMatch(q);
   } catch (e) { console.error(e); }
+  if (rt?.none) { msg = rt.none; rt = null; }
   if (!rt) { drawPlanDialog(); return toast(t(msg), 6000); }
   closeDialog();
   focus = { name: q.place.name, c: q.place.c };
-  if (rt.plan !== 'match') savePlan(rt);
+  savePlan(rt);
   showPlan(rt);
 }
 /* Angaben aus dem Fragebogen, damit man sie bei einer geteilten Route ändern kann */
@@ -229,19 +230,28 @@ async function makeWalk(q) {
 function walkRoute(q, r) {
   const rt = { id: 'plan', plan: 'walk', kind: 'w', area: q.area, name: r.via ? t('planVia', { p: r.via }) : t('planLoop', { p: q.place.name }), place: q.place, ll: r.ll, alts: r.alts, extra: [], loop: true, gain: r.up, top: Math.round(Math.max(...r.alts)), osm: null, ask: askOf(q), via: r.via || '', walkH: r.h };
   finishPlan(rt); analyse(rt); rt.planH = r.h + (q.brk ? 0.75 : 0); rt.brk = q.brk; rt.pause = q.brk ? pauseSpot(rt) : null; rt.startOff = r.startOff;
-  rt.miss = r.miss;
+  rt.miss = r.miss; rt.maxSac = r.sac || 0; rt.grade = Math.max(rt.grade, Math.min(4, rt.maxSac)); // schwerste Stelle laut OpenStreetMap
+  rt.short = r.h < (q.hours - (q.brk ? 0.75 : 0)) * 0.75;
   rt.pois = r.pois.map((p) => ({ name: p.name, ele: p.ele, type: p.type }));
   return rt;
 }
 /* Skitour und Schneeschuh: nur vorhandene Touren vorschlagen. Eigene Kombinationen im freien Gelände wären wegen Lawinen zu riskant. */
-const fullH = (r, a) => expectedH(r, a) + (r.loop ? 0 : a === 'skitour' ? 0.25 + r.gain / 1400 : r.gain / 600);
 async function makeMatch(q) {
   const c = q.place.c; await placesReady; await loadBox(c[0] - 0.3, c[1] - 0.2, c[0] + 0.3, c[1] + 0.2);
-  let list = [...ROUTES.values()].filter((r) => AREAS[q.area].kinds.includes(r.kind) && canSuggest(r) && r.grade <= q.level && r.len > 1000).map((r) => ({ r, d: hav(c, r.ll[0]), h: fullH(r, q.area) })).filter((x) => x.d < 20000 && Math.abs(x.h - q.hours) < Math.max(0.75, q.hours * 0.3));
+  let list = [...ROUTES.values()].filter((r) => AREAS[q.area].kinds.includes(r.kind) && canSuggest(r) && r.grade <= q.level && r.len > 1000).map((r) => ({ r, d: hav(c, r.ll[0]), h: totalH(r, q.area) })).filter((x) => x.d < 20000);
+  if (!list.length) return { none: 'planNoTours' };
+  list = list.filter((x) => x.h <= q.hours + Math.max(0.25, q.hours * 0.1) && x.h > q.hours * 0.6); // höchstens etwas länger als gewünscht
+  if (!list.length) return null;
   list.sort((a, b) => Math.abs(a.h - q.hours) * 2 + a.d / 6000 - (a.r.name ? 0.5 : 0) - Math.abs(b.h - q.hours) * 2 - b.d / 6000 + (b.r.name ? 0.5 : 0));
   list = onePerGroup(list);
-  if (!list.length) return null;
-  const x = list[(q.seed - 1) % Math.min(8, list.length)];
+  /* Lawinenlage: Touren, von denen die App abrät, schlägt sie nicht vor. Weniger Gefahr zuerst. */
+  await Promise.race([loadLaw(), new Promise((ok) => setTimeout(ok, 4000))]);
+  list = list.slice(0, 60); await Promise.race([Promise.all(list.map((x) => terrainOf(x.r))), new Promise((ok) => setTimeout(ok, 6000))]);
+  const rank = { info: 0, warn: 1, none: 2 }; for (const x of list) x.adv = lawAdvice(lawAt(x.r.ll), x.r);
+  list = list.filter((x) => x.adv !== 'stop').sort((a, b) => rank[a.adv] - rank[b.adv]);
+  if (!list.length) return { none: 'planLawNone' };
+  const n = Math.min(8, list.length), x = list[(q.seed - 1) % n];
+  if (q.seed > 1 && (q.seed - 1) % n === 0) setTimeout(() => toast(t('planAgainAll'), 5000), 100); // alle Vorschläge gezeigt
   return { ...x.r, plan: 'match', area: q.area, place: q.place, fullH: x.h, off: x.d };
 }
 function finishPlan(rt) { rt.ll = rt.ll.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5)]); rt.alts = rt.alts.map(Math.round); rt.dist = cum(rt.ll); rt.len = Math.round(rt.dist.at(-1)); }
@@ -329,12 +339,12 @@ function renderPlan() {
   const mix = ski ? S.m.map((m, g) => (m > 50 ? { g, m } : null)).filter(Boolean) : [], warn = [], month = new Date().getMonth();
   if (ski) { if (S.over > 100) warn.push(t('planOver', { d: fmtDist(S.over) })); if (r.short) warn.push(t('planShort')); if (r.free) warn.push(t('planFree')); }
   else if (match) warn.push(t('planAval'));
-  else { if (r.miss) warn.push(t('planMiss_' + r.miss)); if (month < 4 || month > 9) warn.push(t('planWinter')); warn.push(t('planTrail')); }
+  else { if (r.short) warn.push(t('planShortWalk')); if (r.miss) warn.push(t('planMiss_' + r.miss)); if (month < 4 || month > 9) warn.push(t('planWinter')); warn.push(t('planTrail')); }
   body.innerHTML = `<div class="stack">
     <div class="row" style="flex-wrap:nowrap;gap:12px">${gradeBadge(r)}<div style="flex:1;min-width:0"><h2>${esc(title(r))}</h2><span class="small mut">✨ ${t('planMade')}</span></div><button class="icon" id="dClose" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
     ${r.other ? famCard(r) : ''}
     <div class="stats">${ski ? stat(fmtDur(r.planH * 3600000), 'duration') + stat(fmtDist(S.runM), 'planPistes') + stat(S.lifts, 'lifts') + stat(fmtN(Math.round(S.down)) + ' m', 'planDown', 'dnc') + stat(fmtN(r.top) + ' m', 'highest')
-    : stat(fmtDur((match ? r.fullH : r.planH) * 3600000), 'timeForYou') + stat(fmtDist(r.len), 'length') + stat(fmtN(r.gain) + ' m', 'ascent', 'upc') + stat(fmtN(r.top) + ' m', 'highest') + stat(r.steep + '°', 'steepest') + stat(t(r.loop ? 'loop' : 'oneWay'), 'type')}</div>
+    : stat(fmtDur((match ? r.fullH : r.planH) * 3600000), match && !r.loop ? (r.area === 'skitour' ? 'timeAllSki' : 'timeAllFoot') : 'timeForYou') + stat(fmtDist(r.len), 'length') + stat(fmtN(r.gain) + ' m', 'ascent', 'upc') + stat(fmtN(r.top) + ' m', 'highest') + `<div class="stat"><b id="steepV">${steepText(r)}</b><span>${t('steepest')}</span></div>` + stat(t(r.loop ? 'loop' : 'oneWay'), 'type')}</div>
     ${mix.length ? `<div><div class="mix">${mix.map((x) => `<i style="flex:${x.m};background:${PISTE_COL[x.g]}"></i>`).join('')}</div><p class="hint">${mix.map((x) => `${t('planPiste' + x.g)} ${fmtDist(x.m)}`).join(' · ')}</p></div>` : ''}
     ${detourNote(r)}
     ${shutForRoute(r)}

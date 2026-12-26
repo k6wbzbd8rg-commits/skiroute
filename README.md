@@ -75,6 +75,12 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 - **Stufe 3:** deutliche Warnung und Nachfrage vor der Aufnahme. Abraten, wenn schon die Spur 30° oder steiler ist.
 - **Stufe 4 und 5:** Abraten.
 - **Kein Bericht von heute oder keine Angabe für die Region:** Warnung „Lawinenlage unbekannt“. Berichte von gestern zählen nicht.
+- **Teils unbekannt:** Fehlt für ein Stück der Strecke die Angabe, steht dort „Mindestens Stufe n“ mit derselben Nachfrage, nie „gering“.
+- **Trailrunning und Wandern:** Hinweise erst ab Stufe 3, im Winter aber auch, wenn der Bericht fehlt.
+- **Aufstieg praktisch ganz auf der Piste** (höchstens 5 % daneben): bei Stufe 3 und 4 warnen statt abraten, mit der Bedingung, dass die Piste geöffnet und der Aufstieg erlaubt ist. Ab Stufe 5 abraten.
+- **Steilheit:** `terrainOf` liest die Hangneigungskarte (z11, etwa 50 m) entlang der Strecke. Es zählt die höhere aus Spur und Gelände.
+
+„Route für mich“ schlägt keine Skitour oder Schneeschuhtour vor, von der die App gerade abrät. Eine Warnung unterwegs (`alarm`) bleibt stehen, bis man sie bestätigt, mit Ton, weil iPhones aus dem Browser nicht vibrieren.
 
 Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auch der Bericht für morgen. Warnungen kommen nur, solange die App läuft; bei geschlossener App bräuchte es einen Server. Meldungen liegen auf dem Gerät und lassen sich als Link (`#m=`) teilen.
 

@@ -63,7 +63,7 @@ function bindTourKind(body) {
 function tourInfo(r) {
   if (!isBuilt(r)) return '';
   const g = groupOf(r);
-  const ways = g.length < 2 ? '' : `<h3>${t('otherWays', { n: g.length })}</h3><div class="list">${g.map((x) => `<button class="ritem" data-way="${x.id}" aria-pressed="${x === r}">${gradeBadge(x)}<span class="txt"><b>${esc(wayText(x))}</b><span class="meta">${fmtDist(x.len)} · ↑ ${fmtN(x.gain)} m · ${fmtDur(expectedH(x) * 3600000)}</span></span></button>`).join('')}</div>`;
+  const ways = g.length < 2 ? '' : `<h3>${t('otherWays', { n: g.length })}</h3><div class="list">${g.map((x) => `<button class="ritem" data-way="${x.id}" aria-pressed="${x === r}">${gradeBadge(x)}<span class="txt"><b>${esc(wayText(x))}</b><span class="meta">${fmtDist(x.len)} · ↑ ${fmtN(x.gain)} m · ${fmtDur(totalH(x) * 3600000)}</span></span></button>`).join('')}</div>`;
   const rule = r.piste ? `<div class="law ${r.cc === 'IT' ? 'stop' : 'warn'}"><b>${t('ruleHead')}</b><span>${t(['AT', 'DE', 'CH', 'IT', 'FR'].includes(r.cc) ? 'rule_' + r.cc : 'rule_x')}</span><span>${t('ruleAll')}</span></div>` : '';
   const hand = r.hand ? `<div class="law stop"><b>${t('handHead')}</b><span>${t('handText')}</span></div>` : '';
   return `<p class="mut">${esc(wayText(r))}</p>${ways}${hand}${rule}`;
