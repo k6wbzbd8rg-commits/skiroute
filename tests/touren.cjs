@@ -54,6 +54,9 @@ const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURI
   await p.click('[data-kind="tour"]'); await p.waitForTimeout(700); check('Filter „Gelände“ blendet Pisten aus', await p.evaluate(() => lastList.every((x) => !x.piste)));
   await p.click('[data-kind="piste"]'); await p.waitForTimeout(700); check('Filter „An der Piste“', await p.evaluate(() => lastList.length > 0 && lastList.every((x) => x.piste)));
   await p.fill('#q', 'Hohe Salve'); await p.waitForTimeout(700); check('Suche findet die Tour', (await p.textContent('#qres')).includes('Söll – Hohe Salve'));
+  check('Unter der Bahn gilt nicht als gesicherte Piste, Skirouten auch nicht', await p.evaluate(() => { const l = [...ROUTES.values()].filter((x) => x.mix); return l.filter((x) => x.hand || x.mix[4] > 0.06 * x.len).every((x) => !onPiste(x)) && l.some(onPiste); }));
+  check('Liste ohne flache Stücke und unmögliche Steilheit', await p.evaluate(() => lastList.every((x) => x.gain >= 100 && x.steep <= 55)));
+  check('Start und Ziel stimmen bergauf', await p.evaluate(async () => { await loadBox(12.1, 47.25, 12.25, 47.4); const x = ROUTES.get('r20086746'); return x.from === 'Gasthof Wegscheid' && x.alts[0] < x.alts.at(-1); }));
   await p.context().close();
   const q = await open({ c: [12.2, 47.475], z: 12.5 }); await q.evaluate((i) => openTourLink(['t', 'skitour', i, 12.197, 47.496]), id); await q.waitForFunction((i) => selected?.id === i, id, { timeout: 30000 }).then(() => check('Geteilter Link öffnet den Weg', true), () => check('Geteilter Link öffnet den Weg', false));
   await q.context().close();

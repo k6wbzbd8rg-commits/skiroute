@@ -30,9 +30,11 @@ function tourExtras(rt, r) {
   rt.grp = r.g; rt.piste = !!r.pi; rt.mix = r.m; rt.refs = r.rf || []; rt.cc = r.cc || null; rt.hand = !!r.h;
 }
 const isBuilt = (r) => !!r?.grp;
-const inTourKind = (r) => area !== 'skitour' || (!TOUR_HIDE.has(r.id) && (tourKind === 'all' || (tourKind === 'piste') === !!r.piste));
+/* Was in Liste und Vorschläge gehört. Auf der Karte bleibt alles: Stücke ohne Namen, flache Verbindungen, grob gezeichnete Linien mit unmöglicher Steilheit */
+const SNOW_SHUT = new Set(['r19783226', 'r19727788']); // Lötschental: laut Beschreibung gesperrt oder seit dem Bergsturz nicht erreichbar, Stand 26.12.2026
+const inList = (r) => !TOUR_HIDE.has(r.id) && !SNOW_SHUT.has(r.id) && !(r.kind === 's' && !isBuilt(r) && r.gain < 100) && !(r.kind === 's' && !r.ch && r.steep > 55) && !(r.kind === 'n' && !r.name && r.len < 1000);
 /* Aufsteigen auf Pisten ist in Italien verboten, wenn das Skigebiet es nicht ausdrücklich erlaubt: nicht von selbst vorschlagen */
-const canSuggest = (r) => !TOUR_HIDE.has(r.id) && !(r.piste && r.cc === 'IT') && !r.hand;
+const canSuggest = (r) => inList(r) && !(r.piste && r.cc === 'IT') && !r.hand;
 const mainColor = (r) => { const m = r.mix.slice(1, 5), i = m.indexOf(Math.max(...m)); return i + 1; };
 /* „Piste, meist blau (40, 43a)“ */
 function wayText(r) {
@@ -69,5 +71,7 @@ function tourInfo(r) {
   return `<p class="mut">${esc(wayText(r))}</p>${ways}${hand}${rule}`;
 }
 function bindTourInfo(body) { body.querySelectorAll('[data-way]').forEach((b) => (b.onclick = () => openRoute(b.dataset.way))); }
+/* Teile einer Tour, die nicht an der Hauptlinie hängen: Varianten oder Lücken in den Daten. Länge und Profil gelten ohne sie. */
+function extraNote(r) { const m = r.extra.reduce((a, l) => a + cum(l).at(-1), 0); return (r.kind === 's' || r.kind === 'n') && m > 200 ? `<p class="hint">${t('extraNote', { d: fmtDist(m) })}</p>` : ''; }
 /* Quelle: swisstopo verlangt die Angabe */
 const sourceLink = (r) => (r.ch ? `© swisstopo, SAC${r.sacIds ? ` · <a href="https://www.sac-cas.ch/de/huetten-und-touren/sac-tourenportal/${r.sacIds[0]}/skitouren/${r.sacIds[1]}" target="_blank" rel="noopener">${t('sacPage')}</a>` : ''}` : isBuilt(r) ? t('builtFrom') : `<a href="https://www.openstreetmap.org/${r.id[0] === 'r' ? 'relation' : 'way'}/${r.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a>`);

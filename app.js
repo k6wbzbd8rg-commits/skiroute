@@ -103,7 +103,7 @@ function decodeChunk(d) {
     let ll = decLine(r.p), alts = decAlt(r.a), from = r.f || null, to = r.t || null;
     const loop = hav(ll[0], ll.at(-1)) < 80;
     // Touren bergauf ausrichten, Pisten bergab. Amtliche Routen (ch) sind schon richtig herum und nennen ihre Höhenmeter selbst.
-    if (!loop && !r.ch && alts.length === ll.length && (r.k === 'p' ? alts[0] < alts.at(-1) : alts[0] > alts.at(-1))) { ll = ll.reverse(); alts = alts.reverse(); [from, to] = [to, from]; }
+    if (!loop && !r.ch && alts.length === ll.length && (r.k === 'p' ? alts[0] < alts.at(-1) : alts[0] > alts.at(-1))) { ll = ll.reverse(); alts = alts.reverse(); if (r.k !== 's' && r.k !== 'n') [from, to] = [to, from]; } // Skitour: Start und Ziel gelten bergauf, die Linie liegt in den Daten beliebig herum
     const rt = { id: r.i, kind: r.k, name: r.n || null, ref: r.r || null, osm: r.d || null, from, to, desc: r.ds || null, len: r.len, gain: (!r.ch && gainOf(alts)) || r.up, top: r.top, ll, alts, extra: (r.x || []).map(decLine), b: r.b, loop };
     tourExtras(rt, r); // tours.js
     analyse(rt);
@@ -334,7 +334,7 @@ async function refreshRoutes() {
     const dim = st ? st === 'unknown' : showAll ? false : fit === 'hard';
     feats.push(lineF(r.ll, { id: r.id, col: area === 'ski' ? PISTE_COL[r.grade] : (fit === 'hard' ? '#6b7280' : GRADE_COL[r.grade]), dim, st }));
     for (const x of r.extra) feats.push(lineF(x, { id: r.id, col: (area === 'ski' ? PISTE_COL : GRADE_COL)[r.grade], dim, st }));
-    if (!TOUR_HIDE.has(r.id)) list.push(r);
+    if (inList(r)) list.push(r);
   }
   map.getSource('routes').setData(fc(feats));
   const lifts = [];
@@ -442,7 +442,7 @@ function setSel(r) {
   map.getSource('sel').setData(fc(r ? r.steps ? planLines(r) : [lineF(r.ll), ...r.extra.map((x) => lineF(x))] : []));
 }
 function fitRoute(r, opts = {}) {
-  const b = new maplibregl.LngLatBounds(); r.ll.forEach((p) => b.extend(p));
+  const b = new maplibregl.LngLatBounds(); [r.ll, ...(r.extra || [])].forEach((l) => l.forEach((p) => b.extend(p)));
   map.fitBounds(b, { padding: sheetPad(), maxZoom: 14, duration: 800, ...opts });
 }
 function openRoute(id) {
@@ -469,7 +469,8 @@ function renderDetail() {
     ${lawForRoute(r)}
     ${shutForRoute(r)}
     ${tourInfo(r)}
-    ${r.from || r.to ? `<p class="mut">${esc(r.from || '?')} → ${esc(r.to || '?')}</p>` : ''}
+    ${r.from || r.to ? `<p class="mut">${esc(r.from || '?')} ${r.kind === 's' || r.kind === 'n' ? '–' : '→'} ${esc(r.to || '?')}</p>` : ''}
+    ${extraNote(r)}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
     <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
     ${shareBtn(r)}
