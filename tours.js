@@ -2,7 +2,7 @@
 /* Skitouren vom Tal bis zum Gipfel, auch entlang von Pisten. Zusammengesetzt aus OpenStreetMap mit tools/touren (siehe README dort).
    Mehrere Wege vom selben Ort auf denselben Gipfel gehören zu einer Gruppe (grp) und stehen in der Liste als ein Eintrag. */
 const TOUR_HIDE = new Set(), TOUR_NAMES = {}, TOUR_CHUNKS = {};
-let tourKeys = new Set(), tourIndex = null, tourKind = store.get(appKey('tourKind'), 'all'); // all | tour | piste
+let tourKeys = new Set(), tourIndex = null, tourKind = 'all'; // all | tour | piste
 function loadTourIndex() {
   return (tourIndex ||= Promise.all([placesReady, getJSON('data/t1_index.json')]).then(([, d]) => {
     if (!d) { tourIndex = null; return; } // ohne Netz: beim nächsten Mal wieder versuchen
@@ -52,7 +52,7 @@ function tourKindBar() {
   return area !== 'skitour' ? '' : `<div class="seg">${['all', 'tour', 'piste'].map((k) => `<button data-kind="${k}" aria-pressed="${tourKind === k}">${t('kind_' + k)}</button>`).join('')}</div>`;
 }
 function bindTourKind(body) {
-  body.querySelectorAll('[data-kind]').forEach((b) => (b.onclick = () => { tourKind = b.dataset.kind; store.set(appKey('tourKind'), tourKind); refreshRoutes(); renderSheet(); }));
+  body.querySelectorAll('[data-kind]').forEach((b) => (b.onclick = () => { tourKind = b.dataset.kind; refreshRoutes(); renderSheet(); }));
 }
 /* In der Einzelansicht: andere Wege auf denselben Gipfel und was auf der Piste gilt */
 function tourInfo(r) {
