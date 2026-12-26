@@ -326,7 +326,7 @@ const Planner = (() => {
   }
 
   /* ---------- Zu Fuß: Wegenetz ---------- */
-  const SAC = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 4, demanding_alpine_hiking: 5, difficult_alpine_hiking: 5 };
+  const SAC = { hiking: 1, mountain_hiking: 2, demanding_mountain_hiking: 3, alpine_hiking: 4, demanding_alpine_hiking: 5, difficult_alpine_hiking: 5, via_ferrata: 9 };
   const WALK = { wandern: [4, 300, 500], trail: [8, 600, 1200] }; // km/h, Höhenmeter/h auf und ab
   const GAIN_MAX = [0, 550, 1000, 1500, 9999], SLOPE_MAX = [0, 24, 33, 45, 90];
   function buildWalk(lines, center) {
@@ -369,7 +369,7 @@ const Planner = (() => {
     const big = Math.max(...G.size), minSize = Math.min(150, big);
     let S = -1, sd = Infinity; P.forEach((p, i) => { const m = Math.hypot(p[0] - s0[0], p[1] - s0[1]); if (m < sd && G.size[G.comp[i]] >= minSize) { sd = m; S = i; } });
     if (S < 0) return [];
-    const slopeOk = (e) => e.sac <= lvl && (e.m < 60 || Math.atan2(Math.abs(A[e.a] - A[e.b]), e.m) / RAD <= SLOPE_MAX[lvl]);
+    const slopeOk = (e) => !e.shut && e.sac <= lvl && (e.m < 60 || Math.atan2(Math.abs(A[e.a] - A[e.b]), e.m) / RAD <= SLOPE_MAX[lvl]);
     const base = (e, u, v) => { const dh = A[v] - A[u]; return e.m / 1000 / vh + (dh > 0 ? dh / vu : -dh / vd) * 0.6; };
     const dij = (src, pen, lim, stop) => {
       const c = new Map([[src, 0]]), prev = new Map(), done = new Set(), h = new Heap(); h.push(0, src);
@@ -406,6 +406,52 @@ const Planner = (() => {
     const pick = []; for (const r of res) { if (pick.length >= 6) break; if (pick.every((q) => { let c = 0, tot = 0; for (const e of r.set) { tot += e.m; if (q.set.has(e)) c += e.m; } return c / tot < 0.6; })) pick.push(r); }
     return pick;
   }
-  return { buildSki, skiStarts, planSki, planGroups, restoreSki, buildWalk, planWalk };
+  /* Abschnitte entlang vorgegebener Linien [[lon,lat],…] markieren: gesperrt oder schwer. Kreuzende Wege bleiben frei. */
+  function unmark(G) { for (const l of G.out) for (const e of l) { e.s0 ??= e.sac; e.sac = e.s0; e.shut = false; } }
+  function mark(G, lines, fn) {
+    for (const l of lines) {
+      const q = l.map(G.xy), S = [0]; for (let i = 1; i < q.length; i++) S.push(S[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+      const foot = (p) => { let b = Infinity, s = 0; for (let i = 1; i < q.length; i++) { const [ax, ay] = q[i - 1], dx = q[i][0] - ax, dy = q[i][1] - ay, n = dx * dx + dy * dy, f = n ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / n)) : 0; const d = Math.hypot(ax + f * dx - p[0], ay + f * dy - p[1]); if (d < b) { b = d; s = S[i - 1] + f * (S[i] - S[i - 1]); } } return [b, s]; };
+      const seen = new Set();
+      for (let i = 1; i < q.length; i++) {
+        const m = Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]), n = Math.max(1, Math.ceil(m / 40));
+        for (let j = 0; j <= n; j++) G.grid.near([q[i - 1][0] + (q[i][0] - q[i - 1][0]) * j / n, q[i - 1][1] + (q[i][1] - q[i - 1][1]) * j / n], 60, (k) => seen.add(k));
+      }
+      const near = new Map(); for (const k of seen) { const [d, at] = foot(G.P[k]); if (d < 14) near.set(k, at); }
+      const done = new Set(), hit = new Set();
+      for (const k of near.keys()) for (const e of G.out[k]) {
+        if (done.has(e)) continue; done.add(e); const o = e.a === k ? e.b : e.a; if (!near.has(o) || Math.abs(near.get(k) - near.get(o)) < e.m * 0.4) continue; // kreuzt nur, zum Beispiel auf einer Brücke
+        if (foot([(G.P[e.a][0] + G.P[e.b][0]) / 2, (G.P[e.a][1] + G.P[e.b][1]) / 2])[0] < 14) hit.add(e);
+      }
+      // Ein kurzes Stück, an dessen beiden Enden andere Wege weitergehen, ist bei einer langen Sperre eine Kreuzung (Steg über der Klamm).
+      const goesOn = (k) => G.out[k].some((e) => !hit.has(e) && !e.shut);
+      for (const e of hit) if (!(S[S.length - 1] > 300 && e.m < 25 && goesOn(e.a) && goesOn(e.b))) fn(e);
+    }
+  }
+  /* Umweg um den Abschnitt d0 bis d1 einer Route: verlässt sie davor und kommt danach zurück, möglichst wenig Mehrzeit */
+  function detour(G, r, d0, d1, o) {
+    const { P, A, L, out } = G, [vh, vu, vd] = WALK[o.area], lvl = o.level;
+    const cost = (m, dh) => m / 1000 / vh + (dh > 0 ? dh / vu : -dh / vd) * 0.6, T = [0];
+    for (let i = 1; i < r.ll.length; i++) T.push(T[i - 1] + cost(r.dist[i] - r.dist[i - 1], r.alts[i] - r.alts[i - 1]));
+    const src = new Map(), dst = new Map(), end = T[T.length - 1];
+    r.ll.forEach((p, i) => {
+      const before = r.dist[i] <= d0 + 5, after = r.dist[i] >= d1 - 5; if (!before && !after) return;
+      const q = G.xy(p); let b = -1, bm = 45; G.grid.near(q, 45, (j) => { const m = Math.hypot(P[j][0] - q[0], P[j][1] - q[1]); if (m < bm && out[j].some((e) => !e.shut)) { bm = m; b = j; } }); if (b < 0) return;
+      if (before) { const c = T[i]; if (!src.has(b) || src.get(b).c > c) src.set(b, { c, i }); } else { const c = end - T[i]; if (!dst.has(b) || dst.get(b).c > c) dst.set(b, { c, i }); }
+    });
+    if (!src.size || !dst.size) return null;
+    const c = new Map(), prev = new Map(), done = new Set(), h = new Heap(); for (const [k, s] of src) { c.set(k, s.c); h.push(s.c, k); }
+    let best = Infinity, X = -1;
+    while (h.size) {
+      const u = h.pop(); if (done.has(u)) continue; done.add(u); const cu = c.get(u); if (cu >= best) break;
+      const t = dst.get(u); if (t && cu + t.c < best) { best = cu + t.c; X = u; }
+      for (const e of out[u]) { if (e.shut || e.sac > lvl || (e.m >= 60 && Math.atan2(Math.abs(A[e.a] - A[e.b]), e.m) / RAD > SLOPE_MAX[lvl])) continue; const v = e.a === u ? e.b : e.a, n = cu + cost(e.m, A[v] - A[u]); if (n < (c.get(v) ?? Infinity)) { c.set(v, n); prev.set(v, [e, u]); h.push(n, v); } }
+    }
+    if (X < 0) return null;
+    const path = [X]; let sac = 0, u = X; while (prev.has(u)) { const [e, w] = prev.get(u); sac = Math.max(sac, e.sac); u = w; path.push(u); } path.reverse();
+    const i0 = src.get(u).i, i1 = dst.get(X).i;
+    return { ll: [...r.ll.slice(0, i0 + 1), ...path.map((k) => L[k]), ...r.ll.slice(i1)], alts: [...r.alts.slice(0, i0 + 1), ...path.map((k) => A[k]), ...r.alts.slice(i1)], sac, more: best - end };
+  }
+  return { buildSki, skiStarts, planSki, planGroups, restoreSki, buildWalk, planWalk, mark, unmark, detour, SAC };
 })();
 if (typeof module !== 'undefined') module.exports = Planner;
