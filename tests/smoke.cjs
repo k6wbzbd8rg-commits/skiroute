@@ -51,6 +51,18 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   check('Skitag: 2 Abfahrten', tour.runs === 2, tour.runs); check('Skitag: 2 Lifte', tour.lifts === 2, tour.lifts);
   await page.click('#dOk');
 
+  /* Stoppen vergessen: 10 Minuten zu Fuß, dann 15 Minuten mit 72 km/h im Auto */
+  await start(); await drive([[1400, 1900, 420], [1900, 1400, 200], [1400, 1402, 100]]);
+  await page.evaluate(async () => { let t = rec.testT, lat = rec.testLat; for (let i = 1; i <= 300; i++) { const car = i > 120; t += 5000; lat += car ? 0.0009 : 0.00002; await onPos({ coords: { longitude: 10.3, latitude: lat, accuracy: 5 }, timestamp: t }, 1400); } driveCheck(); });
+  check('Hinweis während der Autofahrt', await page.isVisible('#drStop')); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/auto-hinweis.png' });
+  await page.click('#drGo'); await page.evaluate(() => driveCheck()); check('„Weiter“ gibt Ruhe', !(await page.isVisible('#drStop')));
+  await page.click('#rStop'); await page.waitForSelector('#dDrive'); check('Meldung beginnt oben', await page.evaluate(() => $('dlgBody').scrollTop === 0 && $('dDrive').getBoundingClientRect().top > 0)); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/auto-ende.png' });
+  const whole = await page.evaluate(() => store.get('sr.tours', [])[0]);
+  await page.click('#dDrive'); await page.click('#dCancel'); check('Abbrechen behält die Fahrt', await page.isVisible('#dDrive')); await page.click('#dDrive'); await page.click('#dTrim');
+  tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
+  check('Autofahrt abgeschnitten', whole.dist > 15000 && tour.dist < 6000 && whole.vmax * 3.6 > 60 && tour.vmax * 3.6 < 60 && tour.runs === 1, `${whole.dist} → ${tour.dist} m, ${(tour.vmax * 3.6).toFixed(0)} km/h`);
+  await page.evaluate(() => closeDialog());
+
   /* Pause unten vor dem Lift darf den Lift nicht zum Aufstieg machen */
   await start(); await drive([[1900, 1400, 200], [1400, 1400, 1800], [1400, 1900, 420], [1900, 1400, 200]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
   tour = await page.evaluate(() => store.get('sr.tours', [])[0]);

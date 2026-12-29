@@ -1019,6 +1019,15 @@ function updateRecView() {
   }
 }
 setInterval(() => rec && !rec.sim && updateRecView(), 1000);
+/* Aufnahme läuft im Auto weiter: Hinweis ohne Ton, damit er beim Fahren nicht ablenkt. „Weiter“ gibt eine Stunde Ruhe (Skibus). */
+function driveCheck() {
+  const ban = $('banner');
+  if (!rec || rec.sim || !ban.hidden || Date.now() < (rec.driveQuiet || 0) || Track.drive(rec.pts, rec.area !== 'ski') < 0) return;
+  rec.driveQuiet = Date.now() + 3600000;
+  ban.hidden = false; ban.className = 'banner off'; ban.innerHTML = `<div>${t('driveNow')}</div><div class="row"><button class="btn" id="drStop">${t('stopSave')}</button><button class="btn alt" id="drGo">${t('driveGo')}</button></div>`;
+  $('drStop').onclick = stopRec; $('drGo').onclick = () => { ban.hidden = true; };
+}
+setInterval(driveCheck, 30000);
 
 async function stopRec() {
   if (!rec) return;
@@ -1055,7 +1064,9 @@ async function finishRec(r) {
   const tours = readTours(); tours.unshift(tour);
   const saved = saveTours(tours);
   if (saved && !r.sim) clearDraft();
-  openDialog(`<h2>${t(saved ? 'tourSaved' : 'storageFull')}</h2>
+  const cutAt = r.sim || !saved ? -1 : Track.drive(r.pts, r.area !== 'ski'), cut = cutAt < 0 ? -1 : tour.pts.findLastIndex((p) => p[3] <= r.pts[cutAt].t);
+  const done = () => { openDialog(`<h2>${t(saved ? 'tourSaved' : 'storageFull')}</h2>
+    ${cut > 0 ? `<div class="card stack"><p>🚗 ${t('driveEnd', { c: fmtClock(tour.pts[cut][3]) })}</p><button class="btn wide" id="dDrive">${t('driveCut')}</button></div>` : ''}
     ${tourStats(tour)}
     ${msg ? `<div class="card">${msg}</div>` : ''}
     ${tourTimeline(tour)}
@@ -1066,6 +1077,8 @@ async function finishRec(r) {
   if (!saved) $('dGpx').onclick = () => saveGpx(tour.name, tour.pts); // nicht gespeichert: wenigstens als Datei sichern
   $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); if (mapReady) map.getSource('track').setData(fc([])); showTab('log'); };
   $('dMap').onclick = () => openReplay(tour); bindFlow(tour);
+  if (cut > 0) $('dDrive').onclick = () => { trimDialog(tour, 0, cut); $('dCancel').onclick = done; }; };
+  done();
 }
 /* Speicher voll: Linien der ältesten Touren gröber machen, damit die neue Tour sicher ankommt. Zahlen bleiben gleich. */
 function saveTours(tours) { while (!store.set('sr.tours', tours)) if (!thinOldest(tours, 1)) return false; return true; }
@@ -1235,7 +1248,7 @@ const FOCUSABLE = 'button,input,select,textarea,a[href]';
 function openDialog(html) {
   const b = $('dlgBody'), was = $('dlg').hidden ? null : [...b.querySelectorAll(FOCUSABLE)].indexOf(document.activeElement), old = b.querySelector('h2')?.textContent;
   if ($('dlg').hidden) dlgFrom = document.activeElement;
-  b.innerHTML = html; b.scrollTop = 0; $('dlg').hidden = false; behind().forEach((e) => (e.inert = true));
+  b.innerHTML = html; $('dlg').hidden = false; b.scrollTop = 0; /* erst sichtbar, dann nach oben: verborgen merkt sich der Browser die alte Stelle */ behind().forEach((e) => (e.inert = true));
   const h = b.querySelector('h2'); if (h) { h.id = 'dlgH'; b.setAttribute('aria-labelledby', 'dlgH'); } else b.removeAttribute('aria-labelledby');
   const same = was !== null && was >= 0 && old === h?.textContent ? b.querySelectorAll(FOCUSABLE)[was] : null; // neu gezeichnet, zum Beispiel nach einem Tipp im Planer
   b.tabIndex = -1; (same || b).focus({ preventScroll: true });

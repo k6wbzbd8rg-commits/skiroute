@@ -70,5 +70,19 @@ const big = day(Array.from({ length: 30 }, () => [LIFT, [30, 60, 0], RUN, [270, 
 check('Ganzer Skitag schnell genug', Date.now() - t0 < 400, `${big.length} Punkte, ${Date.now() - t0} ms`);
 A = run([[1800, 2000, 650], [30, 10, 0], [120, 1000, -300], [60, 200, 40], [120, 1000, -300]], { slow: true, noLift: true, near: () => [] });
 check('Skitour: schneller Aufstieg und Gegenhang sind kein Lift', !of(A, 'lift').length && of(A, 'climb').length >= 1, A.segs.map((s) => s.k).join(', '));
+/* Stoppen vergessen: Heimfahrt am Ende */
+const T0 = 1.7e12, SKI = [LIFT, [20, 60, 0], RUN, LIFT, [20, 60, 0], RUN], WALK = [600, 300, 5], CAR = [[60, 400, -5], [900, 18000, -150], [120, 5, 0], [600, 9000, -40]];
+const cutMin = (legs, slow, step) => { const p = day(legs, step), k = Track.drive(p, slow); return k < 0 ? -1 : (p[k].t - T0) / 60000; };
+const end = (legs) => legs.reduce((s, l) => s + l[0], 0) / 60;
+for (const step of [1, 5]) { const c = cutMin([...SKI, WALK, ...CAR], false, step); check(`Heimfahrt wird erkannt (alle ${step} s)`, near(c, end([...SKI, WALK]), 2), `${c.toFixed(1)} statt ${end([...SKI, WALK]).toFixed(1)} min`); }
+let c = cutMin([...SKI, WALK, [3000, 45000, -200, { gap: true }], [600, 9000, 10]], false); check('Heimfahrt mit gesperrtem Handy', near(c, end([...SKI, WALK]), 2), c.toFixed(1));
+c = cutMin([...SKI, WALK, ...CAR, [10800, 5, 0]], false); check('Drei Stunden später daheim gestoppt', near(c, end([...SKI, WALK]), 2), c.toFixed(1));
+c = cutMin([[7200, 5000, 600], [5400, 5000, -600], WALK, ...CAR], true); check('Wanderung mit Heimfahrt', near(c, end([[7200], [5400], WALK]), 2), c.toFixed(1));
+check('Skitag ohne Fahrt', cutMin(SKI, false) === -1);
+check('Schnelle Talabfahrt ist keine Fahrt', cutMin([LIFT, [600, 8400, -620]], false) === -1);
+check('Lange flache Gondel ist keine Fahrt', cutMin([...SKI, [900, 6300, 200]], false) === -1);
+check('Skibus mittendrin bleibt', cutMin([...SKI, WALK, [600, 9000, 20], WALK, ...SKI], false) === -1);
+check('Trailrun bergab ist keine Fahrt', cutMin([[3600, 6000, 700], [2400, 9600, -700]], true) === -1);
+check('Leere Aufnahme ohne Fahrt', Track.drive([], false) === -1);
 check('Leere Aufnahme', Track.analyse([]).segs.length === 0);
 process.exit(bad ? 1 : 0);

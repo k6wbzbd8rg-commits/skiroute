@@ -210,6 +210,29 @@ const Track = (() => {
     const tail = rest.at(-1);
     return { pts, dist: length(pts, pauses, opt.slow ? 10 : 6), ...climb(pts), segs, sp, vmax, peak, still, pauseMs: sum('pause'), runMs: sum('run'), liftMs: sum('lift'), now: tail && tail.j === pts.length - 1 ? tail : null };
   }
-  return { analyse, speeds, climb, PAUSE };
+  /* Vergessen zu stoppen: Endet die Aufnahme mit einer Fahrt in Auto, Bus oder Zug?
+     Fahrt heißt: 3 Minuten lang schnell und dabei fast eben, das schafft keine Abfahrt und keine Gondel. Kommt danach noch Auf oder Ab, war es nur der Skibus.
+     Liefert die Stelle, an der die Fahrt beginnt, sonst -1. */
+  const WIN = 180000, FLAT = 0.04, AFTER = 100;
+  function drive(pts, slow) {
+    const alt = (p) => p.a ?? p.g ?? null, back = (i, ms) => { let a = 0, b = i, r = -1; const T = pts[i].t - ms; while (a <= b) { const m = (a + b) >> 1; if (pts[m].t <= T) { r = m; a = m + 1; } else b = m - 1; } return r; };
+    const net = (p, q) => dist(p.c, q.c) / Math.max(1, (q.t - p.t) / 1000);
+    const riding = (i) => {
+      const k = back(i, WIN); if (k < 0) return false;
+      const p = pts[k], q = pts[i], v = net(p, q); if (v < (slow ? 8 : 11)) return false;
+      return alt(p) === null || alt(q) === null ? v > 25 : Math.abs(alt(p) - alt(q)) < dist(p.c, q.c) * FLAT;
+    };
+    let s = pts.length - 1, lo = Infinity, hi = -Infinity;
+    for (; s >= 0; s--) { const a = alt(pts[s]); if (a !== null) { lo = Math.min(lo, a); hi = Math.max(hi, a); } if (hi - lo > AFTER) return -1; if (riding(s)) break; }
+    if (s < 0) return -1;
+    for (let i = s; i >= 0 && pts[s].t - pts[i].t <= 600000; i--) if (riding(i)) s = i; // Ortschaften und Ampeln gehören dazu
+    let w = back(s, WIN);
+    if (pts[w + 1].t - pts[w].t < 120000) { // Anfahrt bis zum letzten Halt davor, aber nicht über eine Lücke ohne Punkte hinweg
+      const from = pts[w]; let m = w; while (m < s && dist(from.c, pts[m + 1].c) < 60) m++; w = m; // stand erst noch am Parkplatz
+      if (net(pts[Math.max(0, back(w, 60000))], pts[w]) > 3) for (let i = w; i > 0 && pts[i].t - pts[i - 1].t < 120000; i--) { const k = back(i, 60000); if (k < 0 || net(pts[k], pts[i]) <= 3) break; w = k; }
+    }
+    return w > 0 && pts[w].t - pts[0].t >= 60000 ? w : -1; // die ganze Aufnahme war eine Fahrt: nichts abzuschneiden
+  }
+  return { analyse, speeds, climb, drive, PAUSE };
 })();
 if (typeof module !== 'undefined') module.exports = Track;
