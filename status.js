@@ -81,8 +81,15 @@ const Status = (() => {
   }
 
   let index = null; const files = {};
-  const get = (u) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), 9000); return fetch(new URL(u, BASE), { signal: c.signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null).finally(() => clearTimeout(tm)); };
-  const cached = (u) => { const f = files[u]; if (f && Date.now() - f.t < HOUR) return f.p; const p = get(u); files[u] = { t: Date.now(), p }; p.then((d) => { if (!d) delete files[u]; }); return p; };
+  /* Letzter Stand bleibt auf dem Gerät: Morgens im Tal geladen, am Parkplatz ohne Netz noch da. Wie alt er sein darf, prüfen current und usable. */
+  const KEEP = 'sr-status', keep = (f) => (typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(KEEP).then(f).catch(() => null));
+  const get = (u) => {
+    const c = new AbortController(), tm = setTimeout(() => c.abort(), 9000), url = new URL(u, BASE).href;
+    return fetch(url, { signal: c.signal }).then(async (r) => { if (!r.ok) return null; const copy = r.clone(), d = await r.json(); keep((k) => k.put(url, copy)); return d; }).catch(() => null).finally(() => clearTimeout(tm))
+      .then((d) => d || keep((k) => k.match(url)).then((r) => (r ? r.json().then((x) => { again.add(u); return x; }) : null)));
+  };
+  const again = new Set(); // aus dem Speicher: beim nächsten Mal wieder im Netz nachsehen
+  const cached = (u) => { const f = files[u]; if (f && Date.now() - f.t < HOUR) return f.p; const p = get(u); files[u] = { t: Date.now(), p }; p.then((d) => { if (!d || again.delete(u)) delete files[u]; }); return p; };
   /* Gilt eine Meldung noch? Ab 10 Uhr (Alpenzeit) muss sie von heute sein, davor zählt auch die letzte von gestern. LiftRadar liest gegen 8:20, 9:40 und 13:40 Uhr. */
   const wall = (ms) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(ms).map((x) => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, h: +p.hour }; };
   function current(iso, now = Date.now()) { const ms = Date.parse(iso); if (!Number.isFinite(ms) || now - ms > 24 * HOUR) return false; const n = wall(now); return wall(ms).day === n.day || n.h < 10; }

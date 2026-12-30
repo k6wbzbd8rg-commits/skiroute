@@ -100,15 +100,22 @@ function drawPlanDialog() {
   $('pLess').onclick = () => hrs(-0.5); $('pMore').onclick = () => hrs(0.5);
   if ($('pAt')) $('pAt').onchange = () => { const v = +new Date($('pAt').value); if (Number.isFinite(v)) tripAt = v; };
   if ($('pBrk')) $('pBrk').onclick = () => { q.brk = !q.brk; $('pBrk').setAttribute('aria-pressed', q.brk); };
-  let tm = null, sug = [];
-  const drawSug = (done) => { if ($('pSug')) $('pSug').innerHTML = done && !sug.length ? `<p class="hint">${t(geoBad ? 'searchBad' : 'noResults')}</p>` : sug.map((s, i) => `<button data-s="${i}"><b>${esc(s.name)}</b> <span class="small mut">${esc(s.sub || '')}</span></button>`).join(''); };
+  let sug = [];
+  const ask = () => $('pPlace').value.trim();
+  const drawSug = (v, done) => { if ($('pSug')) $('pSug').innerHTML = sug.map((s, i) => `<button data-s="${i}"><b>${esc(s.name)}</b> <span class="small mut">${esc(s.sub || '')}</span></button>`).join('') + (done && !sug.length ? `<p class="hint">${t(geoBad ? 'searchBad' : 'noResults')}</p>` : '') + (v && geoAsked !== v ? `<button data-web="1">🌐 ${t('searchWeb', { q: esc(v) })}</button>` : ''); };
+  const own = (v) => localResults(v).filter((x) => x.type !== 'route').slice(0, 7);
+  $('pPlace').onfocus = loadTowns;
   $('pPlace').oninput = () => {
-    const v = $('pPlace').value.trim(); clearTimeout(tm); if (v.length < 2) { sug = []; return drawSug(); }
-    const own = localResults(v).filter((x) => x.type !== 'route').slice(0, 5);
-    sug = own; drawSug();
-    tm = setTimeout(async () => { await geocode(v, true); if ($('pPlace')?.value.trim() === v) { sug = [...lastGeo.filter((g) => !own.some((x) => norm(x.name) === norm(g.name) && hav(x.c, g.c) < 6000)).slice(0, 5), ...own]; drawSug(true); } }, 350);
+    const v = ask(); if (v.length < 2) { sug = []; return drawSug(''); }
+    startPlaces(); if (!PLACES || !TOWNS) Promise.all([placesReady, loadTowns()]).then(() => { if ($('pPlace') && ask() === v) { sug = own(v); drawSug(v, true); } });
+    sug = own(v); drawSug(v, !!PLACES && !!TOWNS);
   };
-  $('pSug').onclick = (e) => { const b = e.target.closest('button'); if (b) { const s = sug[+b.dataset.s]; setPlace(s.name, s.c); } };
+  $('pSug').onclick = async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (!b.dataset.web) { const s = sug[+b.dataset.s]; return setPlace(s.name, s.c); }
+    const v = ask(); b.disabled = true; b.textContent = t('searching'); if (!(await geocode(v)) || !$('pPlace') || ask() !== v) return;
+    const l = own(v); sug = [...lastGeo.filter((g) => !l.some((x) => norm(x.name) === norm(g.name) && hav(x.c, g.c) < 6000)).slice(0, 5), ...l]; drawSug(v, true);
+  };
   $('pGo').onclick = () => { if (!q.place) return toast(t('planNeedPlace')); q.seed = 1; runPlan(); };
 }
 

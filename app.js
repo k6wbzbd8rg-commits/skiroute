@@ -64,7 +64,7 @@ const GRADE_COL = ['', '#16a34a', '#2563eb', '#dc2626', '#111827'];
 const PISTE_COL = ['', '#2563eb', '#dc2626', '#111827', '#f59e0b']; // blau, rot, schwarz, Freeride/Experten
 
 /* ---------- Profil, Können und Tempo ---------- */
-const DEFAULT_PROFILE = { name: '', area: 'skitour', levels: { skitour: 1, ski: 2, wandern: 2, schneeschuh: 1, trail: 2, klettern: 1 }, pace: {}, progress: {}, onboarded: false, founder: null };
+const DEFAULT_PROFILE = { name: '', area: 'skitour', levels: { skitour: 1, ski: 2, wandern: 2, schneeschuh: 1, trail: 2, klettern: 1 }, pace: {}, progress: {}, onboarded: false };
 let profile;
 function loadProfile() {
   profile = Object.assign({}, DEFAULT_PROFILE, store.get('sr.profile', {}));
@@ -440,7 +440,7 @@ function renderAreas() {
   $('areas').innerHTML = areasOf(APP).map(([k, a]) => `<button role="tab" data-a="${k}" aria-selected="${k === area}" style="--c:${a.color}"><span class="em">${a.em}</span>${t('area_' + k)}</button>`).join('') + `<button class="other" data-app="${OTHER.id}">${OTHER.em} ${OTHER.name} ↗</button>`;
 }
 /* In die andere App wechseln, auf Wunsch mit einem geteilten Link. Eine laufende Aufnahme geht vor. */
-function goOther(hash = '') { if (rec) return toast(t('otherBusy'), 6000); location.href = appUrl(OTHER) + hash; }
+function goOther(hash = '') { if (rec) return toast(t('otherBusy'), 6000); if (NATIVE) window.open(PUBLIC_ROOT + OTHER.path + hash, '_blank'); else location.href = appUrl(OTHER) + hash; }
 $('areas').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.app) return goOther();
@@ -612,16 +612,19 @@ addEventListener('themechange', () => { if ($('prof') && selected) profileChart(
 
 /* ---------- Suche: Orte, Gipfel, Hütten, Routen ---------- */
 const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/\b(st\.|sankt|saint|santa?|sveti)(?=[\s-])/g, 'st').replace(/([aou])e/g, '$1').replace(/[-–'’.\s]+/g, ' ').trim(); // „franz senn“ findet „Franz-Senn-Hütte“
-let qTimer = null, qSeq = 0;
-function closeSearch() { clearTimeout(qTimer); qSeq++; lastGeo = []; $('qres').hidden = true; }
+/* Städte, Dörfer und Weiler liegen in der App (data/orte-1.json). So kommen Vorschläge beim Tippen ohne fremden Dienst und auch ohne Netz. */
+let TOWNS = null, townsLoad = null;
+const loadTowns = () => (townsLoad ||= getJSON('data/orte-1.json').then((d) => { if (d) TOWNS = d; else townsLoad = null; }));
+let qSeq = 0;
+function closeSearch() { qSeq++; lastGeo = []; geoAsked = ''; $('qres').hidden = true; }
 $('q').addEventListener('input', () => {
   const q = $('q').value.trim(); $('qClear').hidden = !q;
   closeSearch(); if (norm(q).length < 2) return;
-  startPlaces(); if (!PLACES) placesReady.then(() => { if ($('q').value.trim() === q && !$('qres').hidden) showResults(q, localResults(q), false); });
-  showResults(q, localResults(q), true);
-  qTimer = setTimeout(() => geocode(q), 350);
+  startPlaces(); if (!PLACES || !TOWNS) Promise.all([placesReady, loadTowns()]).then(() => { if ($('q').value.trim() === q && !$('qres').hidden) showResults(q, false); });
+  showResults(q, !PLACES || !TOWNS);
 });
-$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = $('qres').querySelector('button'); b && b.click(); } if (e.key === 'Escape') closeSearch(); });
+$('q').addEventListener('focus', loadTowns);
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('qres').querySelector('button')?.click(); if (e.key === 'Escape') closeSearch(); }); // erster Treffer, ohne Treffer die Suche im Internet
 $('qClear').onclick = () => { $('q').value = ''; $('qClear').hidden = true; closeSearch(); pin?.remove(); focus = null; renderSheet(); };
 const normRow = new WeakMap(); // Namen nur einmal umrechnen
 function localResults(q) {
@@ -633,30 +636,46 @@ function localResults(q) {
   };
   const kinds = AREAS[area].kinds, spot = (type) => ([lon, lat, name, ele]) => ({ type, c: [lon, lat], name, sub: `${t(type)}${ele ? ` · ${fmtN(ele)} m` : ''}` });
   const ski = area === 'ski' ? SKI_AREAS.filter((a) => [a[0], ...a[2].map((x) => x[0])].some((x) => norm(x).startsWith(n))).slice(0, 2).map(([name, c, st]) => ({ type: 'place', c, name, sub: [...new Set(st.map((x) => x[0]))].slice(0, 5).join(', ') })) : [];
-  return [...ski, ...best(PLACES.huts, 2, 4).map(spot('hut')), ...best(PLACES.peaks, 2, 4).map(spot('peak')),
+  return [...ski, ...townResults(n, 5).filter((x) => !ski.some((s) => norm(s.name) === norm(x.name))), ...best(PLACES.huts, 2, 4).map(spot('hut')), ...best(PLACES.peaks, 2, 4).map(spot('peak')),
     ...best(PLACES.routes.filter((r) => kinds.includes(r[1])), 0, 4).map(([name, , lon, lat, id, key]) => ({ type: 'route', c: [lon, lat], name, id, key, sub: t('area_' + area) }))];
 }
-let lastGeo = [], geoBad = false;
-async function geocode(q, quiet) {
-  const my = ++qSeq; lastGeo = []; geoBad = false;
+const townNorm = new WeakMap();
+function townResults(n, max) { // Name am Wortanfang, große Orte zuerst (so ist die Datei sortiert)
+  const hit = []; if (!TOWNS) return hit;
+  for (const r of TOWNS) {
+    let l = townNorm.get(r); if (!l) townNorm.set(r, (l = [r[2], ...(r[4] || [])].map(norm)));
+    let s = 9; for (const x of l) { const i = x.indexOf(n); if (i < 0) continue; s = Math.min(s, x === n ? 0 : i === 0 ? 1 : x[i - 1] === ' ' ? 2 : 9); }
+    if (s < 9) hit.push([s, r]);
+  }
+  return hit.sort((a, b) => a[0] - b[0]).slice(0, max).map(([, r]) => ({ type: 'place', c: [r[0], r[1]], name: r[2], sub: r[3] }));
+}
+/* Suche im Internet nur auf ausdrücklichen Wunsch: Nominatim erlaubt keine Vorschläge beim Tippen (operations.osmfoundation.org/policies/nominatim).
+   dienste.json schaltet fremde Dienste ab, auch in schon installierten Apps. */
+let lastGeo = [], geoBad = false, geoAsked = '', services = null;
+const loadServices = () => (services ||= getJSON(PUBLIC_ROOT + 'dienste.json').then((d) => { if (!d) services = null; return d || {}; }));
+async function geocode(q) {
+  const my = ++qSeq; lastGeo = []; geoBad = false; geoAsked = q;
   try {
+    if ((await loadServices()).ortssuche === false) throw 'aus';
     const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=${lang}&viewbox=4.9,48.6,17.1,43.4&bounded=1&q=${encodeURIComponent(q)}`;
     const r = await fetch(u, { headers: { Accept: 'application/json' }, ...slow(9000) });
     if (my !== qSeq) return; if (!r.ok) throw r.status;
     const js = await r.json();
     lastGeo = js.map((p) => ({ type: 'place', c: [Number(p.lon), Number(p.lat)], name: p.name || p.display_name.split(',')[0], sub: p.display_name.split(',').slice(1, 3).join(',').trim() }));
   } catch { lastGeo = []; geoBad = my === qSeq; }
-  if (!quiet && my === qSeq && $('q').value.trim() === q) showResults(q, localResults(q), false);
+  return my === qSeq;
 }
-function showResults(q, local, pending) {
-  const all = [...lastGeo.filter((g) => !local.some((l) => norm(l.name) === norm(g.name) && hav(l.c, g.c) < 1500)), ...local];
+const webBtn = (q) => (geoAsked === q ? '' : `<button data-web="1"><span class="ic">🌐</span><span><b>${t('searchWeb', { q: esc(q) })}</b><small>OpenStreetMap</small></span></button>`);
+function showResults(q, pending) {
+  const local = localResults(q), all = [...lastGeo.filter((g) => !local.some((l) => norm(l.name) === norm(g.name) && hav(l.c, g.c) < 1500)), ...local];
   const here = me || (mapReady ? map.getCenter().toArray() : null), twin = new Map(); for (const r of all) twin.set(norm(r.name), (twin.get(norm(r.name)) || 0) + 1);
   const far = (r) => (here && twin.get(norm(r.name)) > 1 ? ` · ${t('away', { d: fmtDist(hav(here, r.c)) })}` : ''); // gleiche Namen unterscheiden
   const ic = { place: '📍', hut: '🏠', peak: '⛰️', route: '〰️' };
   $('qres').hidden = false;
-  $('qres').innerHTML = all.length ? all.slice(0, 14).map((r, i) => `<button data-i="${i}"><span class="ic">${ic[r.type]}</span><span><b>${esc(r.name)}</b><small>${esc((r.sub || '') + far(r))}</small></span></button>`).join('') + (geoBad && !pending ? `<p class="note">${t('searchBad')}</p>` : '') : `<p class="note">${t(pending ? 'searching' : !PLACES ? 'notLoaded' : geoBad ? 'searchBad' : 'noResults')}</p>`;
+  $('qres').innerHTML = all.length ? all.slice(0, 14).map((r, i) => `<button data-i="${i}"><span class="ic">${ic[r.type]}</span><span><b>${esc(r.name)}</b><small>${esc((r.sub || '') + far(r))}</small></span></button>`).join('') + (pending ? '' : webBtn(q)) + (geoBad && !pending ? `<p class="note">${t('searchBad')}</p>` : '') : `<p class="note">${t(pending ? 'searching' : !PLACES ? 'notLoaded' : geoBad ? 'searchBad' : 'noResults')}</p>${pending ? '' : webBtn(q)}`;
   $('qres').onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.web) { b.disabled = true; b.querySelector('b').textContent = t('searching'); if (await geocode(q) && $('q').value.trim() === q) showResults(q, false); return; }
     const r = all[Number(b.dataset.i)]; closeSearch(); $('q').value = r.name; $('q').blur();
     if (r.type === 'route') {
       await loadChunk(r.key); if (mode !== 'map') return; // inzwischen woanders
@@ -737,7 +756,7 @@ function renderRec() {
       ${r ? `<button class="btn alt wide" id="rSim">${t('simulate')}</button>` : ''}
       ${r ? `<button class="btn alt wide" id="rNoRoute">${t('withoutRoute')}</button>` : ''}
       ${r ? voiceBtn() : ''}
-      <p class="hint">${t('screenOn')}</p></div>`;
+      <p class="hint">${t(NATIVE ? 'geoBack' : 'screenOn')}</p></div>`;
     $('recArea').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setArea(b.dataset.a); renderRec(); refreshRoutes(); };
     $('rStart').onclick = () => startRec(false);
     if (r) { $('rSim').onclick = () => startRec(true); $('rNoRoute').onclick = () => { navRoute = null; selected = null; setSel(null); renderRec(); }; setSel(r); fitRoute(r); }
@@ -754,7 +773,7 @@ function renderRec() {
     <div class="stats">${tile('vMax', 'topSpeed')}${ski ? tile('vRuns', 'runs') : tile('vD', 'distance')}${tile('vPause', 'planPause')}${rec.route ? tile('vRem', 'toGoal') + tile('vEta', 'planVsYou') : ''}</div>
     <details class="more"><summary>${t('allNumbers')}</summary><div class="stats">${ski ? tile('vD', 'distance') : ''}${tile('vU', 'ascent', 'upc')}${tile('vDn', 'descent', 'dnc')}
       ${ski ? tile('vLifts', 'lifts') + tile('vAvg', 'avgRun') + tile('vLiftV', 'avgLift') + tile('vRunT', 'timeRuns') + tile('vLiftT', 'timeLifts') : tile('vAvg', 'avgSpeed')}</div></details>
-    <p class="hint">${rec.sim ? t('simRunning') : t('screenOn')}</p></div>`;
+    <p class="hint">${rec.sim ? t('simRunning') : t(NATIVE ? 'geoBack' : 'screenOn')}</p></div>`;
   $('rStop').onclick = stopAsk; $('rHz').onclick = reportHazard;
   updateRecView();
 }
@@ -1211,7 +1230,6 @@ function levelCards() {
 }
 
 /* ---------- Profil ---------- */
-const FOUNDER_MAX = 1000;
 function renderProfile() {
   $('pProfile').innerHTML = `<div class="inner">
     <h1>${t('tab_profile')}</h1>
@@ -1220,11 +1238,11 @@ function renderProfile() {
     <div class="card stack"><h3>${t('levelsTitle')}</h3><p class="hint">${t('levelsHint')}</p>
       ${areasOf(APP, false).map(([a, A]) => `<div class="stack" style="gap:6px"><b>${A.em} ${t('area_' + a)}</b><div class="lvl" data-a="${a}">${[1, 2, 3, 4].map((l) => `<button data-l="${l}" aria-pressed="${levelOf(a) === l}">${t('level' + l)}</button>`).join('')}</div></div>`).join('')}
     </div>
-    <div class="card stack"><h3>${t('founderTitle')}</h3><p>${profile.founder ? t('founderYou', { n: profile.founder }) : t('founderText', { n: FOUNDER_MAX })}</p>${profile.founder ? '' : `<button class="btn" id="pFounder">${t('founderJoin')}</button>`}<p class="hint">${t('founderNote')}</p></div>
     <label class="f">${t('language')}<select id="pLang">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select></label>
     <div class="card stack"><h3>${t('locationTitle')}</h3><p class="mut">${t(profile.geo === 'granted' ? 'geoOn' : profile.geo === 'denied' ? 'geoOffHelp' : 'geoAsk')}</p><button class="btn alt" id="pGeo">${t('useLocation')}</button></div>
     ${otherCard()}
     <p class="hint">${t('privacy')}</p>
+    <a class="btn alt" href="${NATIVE ? PUBLIC_ROOT : ''}recht.html" target="_blank" rel="noopener">${t('legal')}</a>
     <button class="btn alt" id="pReset">${t('resetData')}</button><p class="hint">${t('resetBoth')}</p></div>`;
   $('oGo').onclick = () => goOther();
   $('pName').oninput = (e) => { profile.name = e.target.value.trim(); saveProfile(); renderAvatar(); };
@@ -1232,7 +1250,6 @@ function renderProfile() {
   $('pTheme').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setTheme(b.dataset.v); $('pTheme').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
   $('pLang').onchange = (e) => setLang(e.target.value);
   $('pGeo').onclick = () => locate(false);
-  if ($('pFounder')) $('pFounder').onclick = () => { profile.founder = 383 + Math.floor(Math.random() * 40); saveProfile(); renderProfile(); };
   $('pReset').onclick = () => { if (!confirmReset()) return; if (watchId !== null) navigator.geolocation.clearWatch(watchId); rec = null; try { localStorage.clear(); } catch {} location.reload(); };
 }
 /* Hinweis auf die andere App: Name und ihre Sportarten */
@@ -1338,7 +1355,7 @@ gridReady.then(() => refreshRoutes());
 
 if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); }
 addEventListener('hashchange', () => openLink(location.href));
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') {
   const first = !navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
   if (first) navigator.serviceWorker.addEventListener('controllerchange', () => placesReady.then(() => { // beim ersten Besuch kamen die Daten vor dem Speicher: noch einmal holen, damit es auch ohne Netz geht
     for (const x of performance.getEntriesByType('resource')) if (x.name.startsWith(location.origin) && /\/(data|tiles)\//.test(x.name)) fetch(x.name).catch(() => {});
