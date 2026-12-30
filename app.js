@@ -188,7 +188,7 @@ function expectedH(r, a = area, personal = true) {
   if (a === 'skitour') { const v = up / 400, hz = km / 4.5; h = Math.max(v, hz) + Math.min(v, hz) / 2 + (r.loop ? up / 2500 : 0); }
   else if (a === 'schneeschuh') { const v = up / 330 + (r.loop ? down / 600 : 0), hz = km / 3.5; h = Math.max(v, hz) + Math.min(v, hz) / 2; }
   else if (a === 'trail') { const v = up / 600 + down / 1200, hz = km / 8; h = Math.max(v, hz) + Math.min(v, hz) / 2; }
-  else if (a === 'ski') h = km / 25;
+  else if (a === 'ski') h = km / (personal ? [25, 12, 18, 25, 30][levelOf(a)] || 25 : 25); // Einsteiger fahren langsamer
   else { const v = up / 300 + down / 500, hz = km / 4; h = Math.max(v, hz) + Math.min(v, hz) / 2; }
   const p = personal ? (profile.pace[a] || 1) : 1;
   return h / p;
@@ -464,7 +464,8 @@ function gradeBadge(r) { const say = (k) => `role="img" title="${esc(t(k))}" ari
 function fitTag(r) { if (!fitOf(r)) return `<span class="tag">${t(r.circuit ? 'withLifts' : 'noGrade')}</span>`; if (r.noGrade) return `<span class="tag up">${t('noGrade')}</span>`; const f = fitOf(r), no = lawStopped(r), wait = !no && terrOpen(r); return `<span class="tag ${no ? 'hard' : wait ? '' : f}"${ROUTES.has(r.id) ? ` data-fit="${r.id}"` : ''}>${t(no ? 'lawTag' : wait ? 'terrTag' : 'fit_' + f)}</span>`; } // bei Abraten kein grünes „passt zu dir“
 const title = (r) => (r.name || '').replace(/\s*[-–]?\s*fixme/i, '') || r.ref || (r.from && r.to ? `${r.from} – ${r.to}` : t(r.kind === 'p' ? 'unnamedRun' : 'unnamed'));
 /* Strecke und Höhenmeter für Liste und Aufnahme: Pisten gehen bergab */
-const sizeOf = (r) => `${fmtDist(r.area ? r.len / 2 : r.len)}${r.noAlt || r.circuit ? '' : r.kind === 'p' && !r.plan ? ` · ↓ ${fmtN(r.drop)} m` : ` · ↑ ${fmtN(r.gain)} m`}`;
+const lenOf = (r) => (r.area && !r.plan ? r.len / 2 : r.len); // Pistenflächen sind umrandet. Bei geplanten Routen steht in area die Sportart.
+const sizeOf = (r) => `${fmtDist(lenOf(r))}${r.noAlt || r.circuit ? '' : r.kind === 'p' && !r.plan ? ` · ↓ ${fmtN(r.drop)} m` : ` · ↑ ${fmtN(r.gain)} m`}`;
 /* Pisten bestehen oft aus vielen Abschnitten mit gleichem Namen: in der Liste nur der erste, die übrigen gezählt */
 function onePerName(list) {
   if (area !== 'ski' && !isWalk()) return list;
@@ -486,8 +487,8 @@ function renderSheet() {
   const bindRetry = () => { if ($('sRetry')) $('sRetry').onclick = () => { toast(t('shareLoading')); refreshRoutes().then(hideToast); }; };
   if (z < 8 || !lastList.length) {
     body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2>${retry}${z < 8 ? '' : lawForList(focus ? focus.c : map.getCenter().toArray())}${gap || (pending && z >= 8) || (mapReady && !GRID) ? '' : `<p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>`}
-      <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${z < 8 ? '' : tourKindBar()}${planTeaser()}</div>`;
-    bindTeaser(); bindTourKind(body); bindRetry();
+      <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${z < 8 ? '' : tourKindBar()}${nearAreas(focus ? focus.c : z >= 8 ? map.getCenter().toArray() : me)}${planTeaser()}</div>`;
+    bindAreas(body); bindTeaser(); bindTourKind(body); bindRetry();
     $('sLoc').onclick = () => locate(true); $('sSearch').onclick = () => { $('q').focus(); };
     return;
   }
@@ -496,7 +497,8 @@ function renderSheet() {
   if (focus) list = list.filter((x) => x.d < 15000);
   const order = { fit: 0, up: 1, hard: 2, null: 3 };
   const shut = (x) => (area === 'ski' && openSt('run', x.r.id) === 'closed' ? 1 : 0);
-  list.sort((a, b) => shut(a) - shut(b) || order[a.f] - order[b.f] || (b.r.name ? 1 : 0) - (a.r.name ? 1 : 0) || a.d - b.d);
+  const want = focus ? norm(focus.name) : '', named = (x) => (want.length > 3 && norm(title(x.r)).includes(want) ? 0 : 1); // nach der Suche zuerst, was so heißt
+  list.sort((a, b) => shut(a) - shut(b) || named(a) - named(b) || order[a.f] - order[b.f] || (b.r.name ? 1 : 0) - (a.r.name ? 1 : 0) || a.d - b.d);
   list = onePerName(onePerGroup(list));
   const nFit = list.filter((x) => x.f === 'fit').length;
   const shown = (showAll ? list : list.filter((x) => x.f !== 'hard')).slice(0, 80);
@@ -506,16 +508,24 @@ function renderSheet() {
     ${openForList()}
     ${lawForList(c)}
     ${planTeaser()}
-    <p class="hint">${t(area === 'ski' ? 'forYouSki' : 'forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>
+    <p class="hint">${t(area === 'ski' ? 'forYouSki' : 'forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>${!nFit && !showAll && shown.length ? `<p class="warn">${t('onlyNext')}</p>` : ''}
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
     ${tourKindBar()}
-    <div class="list">${shown.map(({ r, d, more, same }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${sizeOf(r)}${r.noAlt || r.circuit ? '' : ' · ' + (twoWay(r) ? t('inTotal', { t: fmtDur(totalH(r) * 3600000) }) : fmtDur(expectedH(r) * 3600000))}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${same ? ` <span class="tag">${t('moreParts', { n: same })}</span>` : ''}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>
+    <div class="list">${shown.map(({ r, d, more, same }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${sizeOf(r)}${r.noAlt || r.circuit ? '' : ' · ' + (twoWay(r) ? t('inTotal', { t: fmtDur(totalH(r) * 3600000) }) : fmtDur(expectedH(r) * 3600000))}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${same ? ` <span class="tag">${t('moreParts', { n: same })}</span>` : ''}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>${list.length ? '' : nearAreas(c)}
     <p class="hint">${t('dataNote')}</p></div>`;
   bindTeaser(); bindTourKind(body); bindRetry();
-  body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
+  bindAreas(body); body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
   body.querySelectorAll('.ritem').forEach((b) => (b.onclick = () => openRoute(b.dataset.id)));
   terrList(shown.map((x) => x.r));
 }
+
+/* Kein Skigebiet am Ort, etwa in München: die nächsten großen Gebiete mit Entfernung (Luftlinie) */
+function nearAreas(c) {
+  if (area !== 'ski' || !c) return '';
+  const l = SKI_AREAS.map((a, i) => ({ a, i, d: hav(c, a[1]) })).filter((x) => x.d < 250000).sort((x, y) => x.d - y.d).slice(0, 5); if (!l.length) return '';
+  return `<h3>${t('nearAreas')}</h3><div class="list">${l.map((x) => `<button class="ritem" data-sa="${x.i}"><span class="txt"><b>${esc(x.a[0])}</b><span class="meta">${t('away', { d: fmtDist(x.d) })}</span></span></button>`).join('')}</div>`;
+}
+function bindAreas(body) { body.querySelectorAll('[data-sa]').forEach((b) => (b.onclick = () => { const a = SKI_AREAS[+b.dataset.sa]; goTo(a[0], a[1]); })); }
 
 function setSel(r) {
   planMarks(r); if (!mapReady) return;
@@ -541,7 +551,7 @@ function renderDetail() {
   body.innerHTML = `<div class="stack">
     <div class="row" style="flex-wrap:nowrap;gap:12px">${gradeBadge(r)}<div style="flex:1;min-width:0"><h2>${esc(title(r))}</h2><div class="row small mut">${t('area_' + area)}${r.noGrade || r.noAlt ? '' : ' · ' + t('grade' + r.grade)} ${fitTag(r)}</div></div><button class="icon" id="dClose" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
     <div class="stats">
-      <div class="stat"><b>${fmtDist(r.area ? r.len / 2 : r.len)}</b><span>${t('length')}</span></div>
+      <div class="stat"><b>${fmtDist(lenOf(r))}</b><span>${t('length')}</span></div>
       ${r.noAlt || r.circuit ? '' : r.kind === 'p' ? `<div class="stat"><b class="dnc">↓ ${fmtN(r.drop)} m</b><span>${t('descent')}</span></div>` : `<div class="stat"><b class="upc">↑ ${fmtN(r.gain)} m</b><span>${t('ascent')}</span></div>`}
       ${r.noAlt || r.circuit ? '' : `<div class="stat"><b>${fmtDur(exp * 3600000)}</b><span>${t(twoWay(r) ? 'timeUp' : 'timeForYou')}</span></div>`}
       ${r.noAlt ? '' : `<div class="stat"><b>${fmtN(r.top)} m</b><span>${t('highest')}</span></div>
@@ -550,6 +560,7 @@ function renderDetail() {
     </div>
     ${r.noAlt ? `<p class="warn">${t('noAlt')}</p>` : r.circuit ? `<p class="hint">${t('circuitNote')}</p>` : ''}
     ${r.kind === 's' || r.kind === 'n' ? `<p class="hint">${t('steepNote')}</p>` : ''}
+    ${hutNote(r)}
     ${openForRoute(r)}
     ${lawForRoute(r)}
     ${shutForRoute(r)}
@@ -557,7 +568,7 @@ function renderDetail() {
     ${r.from || r.to ? `<p class="mut">${esc(r.from || '?')} ${r.kind === 's' || r.kind === 'n' ? '–' : '→'} ${esc(r.to || '?')}</p>` : ''}
     ${extraNote(r)}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
-    <div class="row"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
+    <div class="row${lawStopped(r) ? '' : ' gobar'}"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
     ${shareBtn(r)}
     ${Math.abs(exp - base) > 0.05 ? `<p class="hint">${t('paceNote', { a: fmtDur(base * 3600000), b: fmtDur(exp * 3600000) })}</p>` : ''}
     ${r.desc ? `<p class="small mut">${esc(r.desc)}</p>` : ''}
@@ -666,10 +677,11 @@ function placePin(c) { if (!pin) { const el = document.createElement('div'); el.
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#topbar')) closeSearch(); if (!e.target.closest('#layerMenu,#bLayers')) $('layerMenu').hidden = true; });
 
 /* ---------- Standort ---------- */
-let me = null, meMarker = null;
+let me = null, meMarker = null, lastPos = null, lastPosAt = 0;
 const inAlps = (c) => c[0] > 3.6 && c[0] < 18.4 && c[1] > 42.9 && c[1] < 49.1;
 function showMe(c, acc) {
-  me = c; if (!map) return;
+  me = c; if (acc <= 100) { lastPos = { c, acc: Math.round(acc), t: Date.now() }; if (Date.now() - lastPosAt > 60000) { lastPosAt = Date.now(); store.set('sr.lastPos', lastPos); } } // für den Notruf, bleibt auf dem Handy
+  if (!map) return;
   if (!meMarker) { const el = document.createElement('div'); el.className = 'mk-me'; meMarker = new maplibregl.Marker({ element: el }); }
   meMarker.setLngLat(c).addTo(map);
 }
@@ -778,10 +790,16 @@ async function offerDraft() {
   $('dKeep').onclick = () => finishRec(restore());
   let armed = false; $('dDrop').onclick = () => { if (armed) { clearDraft(); return closeDialog(); } armed = true; $('dDrop').textContent = t('recDropSure'); };
 }
+let gating = false;
 async function startRec(simulated, resumed) {
   if (!simulated && !('geolocation' in navigator)) return toast(t('noGeo'));
   if (!simulated && !resumed && store.get(appKey('rec'), null)?.pts?.length > 1) return offerDraft(); // erst die alte Aufnahme klären
-  if (!simulated && !resumed && (!(await shutGate(navRoute)) || !(await lawGate(navRoute)) || rec)) return;
+  if (!simulated && !resumed) { // die Abfragen können bei schlechtem Netz Sekunden dauern: Knopf sperren und sagen, was läuft
+    if (gating) return; gating = true; const b = $('rStart'), was = b?.innerHTML; if (b) { b.disabled = true; b.textContent = t('gateCheck'); }
+    if (lawKind(area, navRoute)) { loadLaw(); if (navRoute) terrainOf(navRoute).catch(() => {}); }
+    let ok = false; try { ok = (await shutGate(navRoute)) && (await lawGate(navRoute)); } finally { gating = false; if (b?.isConnected) { b.disabled = false; b.innerHTML = was; } }
+    if (!ok || rec) return;
+  }
   if (!simulated && !(await lockRec())) return toast(t('recOther'), 7000);
   if (rec) return;
   rec = resumed || newRec(simulated); savedAt = 0; draftBad = false; follow = true; live = null; rec.watchAt = Date.now(); rec.fixAt = rec.okAt = null; rec.denied = false;
@@ -990,15 +1008,15 @@ function navStep(pos, acc, ts) {
     for (let q = Math.min(k, k0); q <= Math.max(k, k0); q++) rec.got[q] = 1; rec.onK = k;
     if (rec.turn === undefined) rec.turn = along;
     if (along - rec.turn > (rec.dir === 1 ? 0 : 150)) { rec.dir = 1; rec.turn = along; } else if (rec.turn - along > (rec.dir === -1 ? 0 : 150)) { rec.dir = -1; rec.turn = along; }
-    if (!rec.goalT && doneOf(rec) >= 0.95 && all - along < 100 && rec.dir !== -1) rec.goalT = ts;
+    if (!rec.goalT && all - along < 100 && (r.plan === 'ski' ? doneOf(rec) >= 0.3 : doneOf(rec) >= 0.95 && rec.dir !== -1)) rec.goalT = ts; // Skirunde: auch nach einer Abkürzung am Ziel
   } else rec.onK = undefined;
   rec.along = along;
-  const back = rec.dir === -1 && !(r.loop && rec.goalT); // zurück zum Start oder die ganze Route andersherum
+  const back = r.plan !== 'ski' && rec.dir === -1 && !(r.loop && rec.goalT); // zurück zum Start oder die ganze Route andersherum
   rec.remain = rec.goalT && !back ? 0 : Math.max(0, back ? along : all - along);
   const ban = $('banner'), side = on ? 0 : Math.min(Infinity, ...(r.extra || []).filter((x) => x.length > 1).map((x) => nearestOnLine(pos, x).d)); // Nebenstrecken gehören auch zur Route
   if (Math.min(n.d, side) > thr) {
     if (!rec.offSince) rec.offSince = Date.now();
-    ban.hidden = false; ban.className = 'banner off'; ban.textContent = t('offRoute', { d: fmtDist(Math.min(n.d, side)) });
+    ban.hidden = false; ban.className = 'banner off'; ban.textContent = t('offRoute', { d: fmtDist(Math.min(n.d, side)) }) + (r.steps && !rec.goalT ? ` · ${t('navResume')}: ${stepText(r, stepAt(r, along))}` : '');
     if (!rec.offWarned && Date.now() - rec.offSince > 8000) { rec.offWarned = true; alarmBeep(); say(ban.textContent); }
   } else {
     if (rec.offWarned) setTimeout(() => say(ban.textContent)); rec.offSince = null; rec.offWarned = false; ban.hidden = false; ban.className = 'banner';

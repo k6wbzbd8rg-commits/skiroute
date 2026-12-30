@@ -77,7 +77,7 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 ## Lawinenlage und Meldungen
 
-`safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-1.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr.
+`safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-1.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr. Lawinenprobleme mit Höhe und Hangrichtung kommen je Warndienst aus `<Tag>-<Dienst>.json` am selben Ort, erst wenn eine Lawinenkarte zu sehen ist (meist 2 bis 4 KB, Schweiz 130 KB). Frankreich liefert dort keine Probleme. Sie erklären nur und ändern keine Warnung.
 
 - **Stufe 1 und 2:** Hinweis, nie „sicher“.
 - **Stufe 3:** deutliche Warnung und Nachfrage vor der Aufnahme. Abraten, wenn schon die Spur 30° oder steiler ist.

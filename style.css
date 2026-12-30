@@ -291,3 +291,5 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
   .maplibregl-ctrl-bottom-left{left:calc(var(--safeL) + 364px);top:auto;bottom:0}
   #tabs .rec svg{width:44px;height:44px;margin-top:-14px;padding:11px;border-width:3px}
 }
+/* Startknopf bleibt sichtbar, auch wenn das Blatt nur halb offen ist */
+.gobar{position:sticky;bottom:-16px;z-index:2;background:var(--panel);padding:8px 0 16px;margin-bottom:-8px}
