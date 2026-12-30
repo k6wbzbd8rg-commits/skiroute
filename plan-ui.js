@@ -316,8 +316,9 @@ const pisteTag = (p) => `<span class="pp p${p.grade}">${esc(p.label || t('planPi
 const stNote = (s) => (s === 'unknown' ? ` · ${t('planUnk')}` : s === 'closed' ? ` · <b class="shut">${t('planShut')}</b>` : '');
 const stamp = (ms) => new Date(ms).toLocaleString(LOCALES[li()], { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 const liftName = (s) => s.name || t('planLiftUp');
+function stepAt(r, along) { let i = 0; while (i < r.steps.length - 1 && r.steps[i].d1 <= along) i++; return i; }
 function stepNow(r, along) {
-  let i = 0; while (i < r.steps.length - 1 && r.steps[i].d1 <= along) i++;
+  const i = stepAt(r, along);
   const one = (s) => (!s ? t('planBackStart') : s.k === 'walk' ? walkText(s) : s.k === 'run' ? `${t('planRunLbl')} ${s.parts.slice(0, 3).map((p) => p.label || t('planPiste' + p.grade)).join(' → ')}` : `${s.k === 'dl' ? '↓' : '↑'} ${liftName(s)}`);
   const p = (r.other || r.brk) && r.pause?.name ? r.pause : null, stop = p && p.d > along - 50 && p.d <= r.steps[i].d1 + 250; // Treffpunkt oder Pause auf diesem Stück
   return `${one(r.steps[i])} · ${t('planThen')} ${stop ? (r.other ? `🤝 ${t('famMeet')}: ` : `☕ ${t('planPause')}: `) + p.name : one(r.steps[i + 1])}`;

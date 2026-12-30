@@ -715,6 +715,7 @@ function renderRec() {
       <button class="btn wide" id="rStart">● ${t('startRec')}</button>
       ${r ? `<button class="btn alt wide" id="rSim">${t('simulate')}</button>` : ''}
       ${r ? `<button class="btn alt wide" id="rNoRoute">${t('withoutRoute')}</button>` : ''}
+      ${r ? voiceBtn() : ''}
       <p class="hint">${t('screenOn')}</p></div>`;
     $('recArea').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setArea(b.dataset.a); renderRec(); refreshRoutes(); };
     $('rStart').onclick = () => startRec(false);
@@ -728,6 +729,7 @@ function renderRec() {
     <div class="card small" id="pauseNow" hidden></div>
     <div class="stats big">${tile('vS', 'speedKmh')}${tile('vT', 'duration')}${tile('vA', 'altitude')}</div>
     <div class="row"><button class="btn red" id="rStop" style="flex:1">■ ${t('stopSave')}</button><button class="btn alt" id="rHz">⚠ ${t('reportHazard')}</button></div>
+    ${rec.route ? voiceBtn() : ''}
     <div class="stats">${tile('vMax', 'topSpeed')}${ski ? tile('vRuns', 'runs') : tile('vD', 'distance')}${tile('vPause', 'planPause')}${rec.route ? tile('vRem', 'toGoal') + tile('vEta', 'planVsYou') : ''}</div>
     <details class="more"><summary>${t('allNumbers')}</summary><div class="stats">${ski ? tile('vD', 'distance') : ''}${tile('vU', 'ascent', 'upc')}${tile('vDn', 'descent', 'dnc')}
       ${ski ? tile('vLifts', 'lifts') + tile('vAvg', 'avgRun') + tile('vLiftV', 'avgLift') + tile('vRunT', 'timeRuns') + tile('vLiftT', 'timeLifts') : tile('vAvg', 'avgSpeed')}</div></details>
@@ -990,6 +992,7 @@ function navStep(pos, acc, ts) {
   } else {
     if (rec.offWarned) setTimeout(() => say(ban.textContent)); rec.offSince = null; rec.offWarned = false; ban.hidden = false; ban.className = 'banner';
     ban.textContent = r.steps && !rec.goalT ? stepNow(r, along) : rec.goalT && !back ? t('goalReached') : back ? t('wayBack', { d: fmtDist(rec.remain) }) : t('onRoute', { d: fmtDist(rec.remain) });
+    if (on) voiceStep(r, along, ban.textContent, back);
   }
 }
 /* Normalzeit ohne die eingeplante Pause, weil echte Pausen auch nicht mitzählen */
@@ -1279,7 +1282,7 @@ addEventListener('keydown', (e) => { // Escape tippt auf „Abbrechen“, damit 
   if (!$('dlg').hidden) $('dlgBody').querySelector(DLG_NO)?.click();
 });
 /* Für Vorleseprogramme: nur wenn sich etwas Wichtiges ändert */
-function say(msg) { $('live').textContent = ''; setTimeout(() => ($('live').textContent = msg), 50); }
+function say(msg) { speak(msg); $('live').textContent = ''; setTimeout(() => ($('live').textContent = msg), 50); }
 let toastT = null;
 function toast(msg, ms = 3500) { $('toast').textContent = msg; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(hideToast, ms); }
 function hideToast() { $('toast').hidden = true; }

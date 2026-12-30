@@ -247,7 +247,8 @@ function alarmBeep() {
   for (let i = 0; i < 3; i++) { const o = alarmCtx.createOscillator(), g = alarmCtx.createGain(), s = alarmCtx.currentTime + i * 0.45; o.frequency.value = 880; g.gain.setValueAtTime(0.5, s); g.gain.setValueAtTime(0, s + 0.28); o.connect(g).connect(alarmCtx.destination); o.start(s); o.stop(s + 0.3); }
 }
 function alarm(key, text) { // gleiche Art ersetzt sich selbst, verschiedene stehen untereinander
-  alarms.delete(key); alarms.set(key, text); alarmBeep();
+  alarms.delete(key); alarms.set(key, text); alarmBeep(); setTimeout(() => speak(text, true), 1500); // erst der Ton, dann die Stimme
+ 
   let el = $('alarm'); if (!el) { el = document.createElement('div'); el.id = 'alarm'; el.className = 'alarm'; el.setAttribute('role', 'alert'); document.body.append(el); }
   el.innerHTML = [...alarms.values()].reverse().map((s) => `<p>⚠ ${esc(s)}</p>`).join('') + `<button class="btn wide" id="alarmOk">${t('alarmOk')}</button>`;
   $('alarmOk').onclick = () => { alarms.clear(); el.remove(); };
