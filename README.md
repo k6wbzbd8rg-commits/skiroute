@@ -20,6 +20,12 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 - **Links:** Gehört die Sportart eines geteilten Links zur anderen App, leitet `openLink` dorthin weiter. Links von vor der Teilung funktionieren so weiter.
 - **Speicher:** Touren, Profil, Freunde und Meldungen sind gemeinsam. Laufende Aufnahme, letzte Route und Kartenebenen hat jede App für sich (`appKey`). Vom iPhone-Home-Bildschirm gestartete Web-Apps haben jeweils einen eigenen Speicher.
 
+- **Neue Tourendaten:** `data/cells.json` ist ein kleiner Auszug aus `data/places.json` (`cell`, `chunks`), damit Karte und Liste vor den Ortsnamen da sind. Kommen Kacheln dazu, beide unter neuem Namen anlegen.
+
+## Tag- und Nachtmodus
+
+`theme.js` setzt `data-theme` auf `light` oder `dark`: Voreinstellung ist die des Geräts, umschalten lässt es sich im Profil (`sr.theme`, für beide Apps). Die Grundfarben in `style.css` sind der Nachtmodus, der Tagmodus steht gesammelt darunter. Neue Bausteine nehmen am besten die Variablen (`--panel2`, `--ink`, `--mut` …), dann passen sie in beiden Modi. `tests/theme.cjs` prüft das Umschalten und den Kontrast.
+
 ## Route für mich
 
 `plan-ui.js` fragt Ort, Können, Dauer und Vorlieben ab, `planner.js` rechnet daraus eine Route (ohne Oberfläche, auch in Node ladbar):
@@ -30,13 +36,19 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 
 Mehrere Vorlieben lassen sich kombinieren. Gestartet wird nur an Talstationen: Für die großen Gebiete stehen sie mit Ort in `SKI_AREAS`, sonst gilt jede Talstation, die man nicht mit einem tieferen Lift erreicht.
 
-**Was ist offen?** `status.js` holt die Meldungen von [LiftRadar](https://liftradar.eu/api) (kostenlos, CC BY 4.0, etwa drei Aktualisierungen am Tag, keine amtliche Auskunft) und ordnet sie über Pistennummer, Schwierigkeit und Name den Kartendaten zu. Geschlossenes kommt nicht in die Route. Was keine Meldung hat, wird gemieden und mit „?“ gekennzeichnet, schwarze Pisten und Freeride ohne Meldung sind ausgeschlossen. Gibt es für ein Gebiet keine Meldung oder ist sie älter als 30 Stunden, sagt die App das deutlich. Vor einer kommerziellen Nutzung sind die Bedingungen der ursprünglichen Quellen zu klären.
+**Was ist offen?** `status.js` holt die Meldungen von [LiftRadar](https://liftradar.eu/api) (kostenlos, CC BY 4.0, gelesen gegen 8:20, 9:40 und 13:40 Uhr, keine amtliche Auskunft; viele Einträge stammen dort von intermaps) und ordnet sie über Pistennummer, Schwierigkeit und Name den Kartendaten zu. Geschlossenes kommt nicht in die Route. Was keine Meldung hat, wird gemieden und mit „?“ gekennzeichnet, schwarze Pisten und Freeride ohne Meldung sind ausgeschlossen. Ab 10 Uhr zählen nur Meldungen von heute.
+
+`open.js` zeigt denselben Stand auf der Karte (kräftig = offen gemeldet, blass = keine Meldung, grau gestrichelt = geschlossen), in der Liste und bei jeder Piste. Dazu kommt eine Übersicht fürs Skigebiet: Zahl der offenen Pisten und Lifte, was seit dem letzten Besuchstag auf- oder zugegangen ist (`sr.open` auf dem Gerät), und ein Hinweis bei geschlossenen Pisten ab 20 cm Neuschnee oder Lawinenstufe 4. Einen Grund für Sperrungen meldet die Quelle nicht, deshalb steht dort nur „kann“. Geprüft wird beim Öffnen und stündlich, solange die App offen ist. Kleine Gebiete melden oft nur Summen, dann bleibt jede einzelne Piste „unbekannt“. Pisten ohne Nummer und Namen in OpenStreetMap (viele in Mayrhofen, Saalbach und Serfaus) lassen sich nicht zuordnen; die geschlossenen stehen deshalb zusätzlich als Liste in der Übersicht.
+
+**Vor dem ersten Verkauf klären:** LiftRadar bittet bei kommerzieller Nutzung um Kontakt und verweist auf die Rechte der ursprünglichen Quellen. intermaps behält sich alle Rechte vor, und [robots.txt](https://winter.intermaps.com/robots.txt) untersagt Programmen den Zugriff auf die Karten der Gebiete (Stand 25.12.2026). Die Karten von intermaps werden deshalb nicht direkt ausgelesen.
 
 **Tipps** (`TIPS` in `plan-ui.js`) sind einzeln geprüft: [Gipfelalm Hohe Salve](https://www.skiwelt.at/gipfelalm-hohe-salve), [Kummereralm](https://www.skiwelt.at/en/info/kummereralm-scheffau), ice Q, Pardorama, Hochkitzbühel, Schneekarhütte, Rifugio Comici. Saisonzeiten bitte jedes Jahr erneuern.
 
 **PDF:** `plan-pdf.js` zeichnet Karte und Schritte auf A4-Seiten, ohne Netz und ohne fremde Bibliothek.
 
 Fahren zwei Gruppen mit unterschiedlichem Können, sucht `planGroups` für jede eine Runde, die sich zur ähnlichen Zeit an einer Hütte oder Bergstation treffen (höchstens 30 min Wartezeit).
+
+**Zu wenig passende Pisten:** Der Planer sucht erst nur im gewählten Können, dann mit Fußwegen bis 450 m zwischen Pisten und Liften (Schritt `walk`). Schwereres kommt nur dazu, wenn sonst weniger als eineinhalb Stunden zusammenkämen, und steht dann als Warnung oben. Eine Hüttenpause plant er ab 2 Stunden.
 
 ## Teilen, Freunde und Rangliste
 
@@ -57,7 +69,9 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 - **Pause:** mindestens 5 Minuten am selben Ort, auch wenn das GPS dort ausfällt. Sie zählt weder zur Abfahrtszeit noch zum Durchschnittstempo. Steht der Lift unterwegs, bleibt das Liftzeit. Kürzeres Stehen am Anfang oder Ende einer Abfahrt zählt nicht zur Fahrzeit.
 - **Tempo:** vom Handy gemessen, sonst aus den Abständen. Einzelne GPS-Sprünge ergeben kein Höchsttempo.
 
-`replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve. Dort lässt sich eine Aufnahme auch kürzen, wenn das Stoppen vergessen wurde.
+`replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve. Dort lässt sich eine Aufnahme auch kürzen, wenn das Stoppen vergessen wurde. Endet die Aufnahme mit einer Fahrt in Auto, Bus oder Zug (`Track.drive`), erscheint unterwegs ein stiller Hinweis, und nach dem Speichern lässt sich die Fahrt abschneiden.
+
+**Lifte:** Fahrten an bekannten Liften erkennt `track.js` von Station zu Station (`rides`), mit gleichmäßiger Höhe dazwischen. So zählen auch Talfahrten und Übungslifte richtig. Bleibt das GPS 25 Sekunden aus, meldet die App das groß und mit Ton.
 
 ## Lawinenlage und Meldungen
 
@@ -67,8 +81,43 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 - **Stufe 3:** deutliche Warnung und Nachfrage vor der Aufnahme. Abraten, wenn schon die Spur 30° oder steiler ist.
 - **Stufe 4 und 5:** Abraten.
 - **Kein Bericht von heute oder keine Angabe für die Region:** Warnung „Lawinenlage unbekannt“. Berichte von gestern zählen nicht.
+- **Teils unbekannt:** Fehlt für ein Stück der Strecke die Angabe, steht dort „Mindestens Stufe n“ mit derselben Nachfrage, nie „gering“.
+- **Trailrunning und Wandern:** Hinweise erst ab Stufe 3, im Winter aber auch, wenn der Bericht fehlt.
+- **Aufstieg praktisch ganz auf der Piste** (höchstens 5 % daneben): bei Stufe 3 und 4 warnen statt abraten, mit der Bedingung, dass die Piste geöffnet und der Aufstieg erlaubt ist. Ab Stufe 5 abraten.
+- **Steilheit:** `terrainOf` liest die Hangneigungskarte (z11, etwa 50 m) entlang der Strecke. Es zählt die höhere aus Spur und Gelände.
+
+„Route für mich“ schlägt keine Skitour oder Schneeschuhtour vor, von der die App gerade abrät. Eine Warnung unterwegs (`alarm`) bleibt stehen, bis man sie bestätigt, mit Ton, weil iPhones aus dem Browser nicht vibrieren.
 
 Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auch der Bericht für morgen. Warnungen kommen nur, solange die App läuft; bei geschlossener App bräuchte es einen Server. Meldungen liegen auf dem Gerät und lassen sich als Link (`#m=`) teilen.
+
+## Wanderwege und Sperren
+
+**Bestand** (OpenStreetMap, Stand 24.12.2026): Die Routen in `data/c_*.json` und `data/long.json` bleiben unverändert. `data/w1_*.json` ergänzt je Kachel fehlende markierte Wege und benannte Wege als Routen (`r`), unbenannte Wanderwege und Verbindungen als Netz für Karte und Planer (`w`), Schwierigkeit bestehender Routen (`g`), schwere Abschnitte (`s`) und eingetragene Sperren (`c`). Wege, die nicht in OpenStreetMap stehen, fehlen. Pfade ohne Namen und ohne Wanderangabe sind absichtlich nicht dabei.
+
+**Sperren** (`closures.js`) kommen aus drei Quellen:
+
+- `gorges.js`: 18 Klammen und Wege mit Öffnungszeiten, von Hand aus den dort verlinkten Seiten übernommen. Vor jeder Saison prüfen, besonders Einträge mit festem Datum (`d`).
+- OpenStreetMap: dauerhaft gesperrt, privat, Jahreszeit, Uhrzeit.
+- Schweiz: amtliche Sperren und Umleitungen des Wanderwegnetzes (ASTRA und SchweizMobil über api3.geo.admin.ch), live beim Öffnen einer Route.
+
+Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine gemeinsame offene Quelle für aktuelle Sperren. Die App nennt einen Weg deshalb nie offen, sondern sagt, dass sie keine Sperre kennt.
+
+**Zeit:** Aus der Startzeit und dem Tempo wird berechnet, wann man an der Sperre ist, auch auf dem Rückweg. Der Planer meidet gesperrte Wege, „Umweg suchen“ ersetzt nur das gesperrte Stück.
+
+**Schnee:** Schneehöhe und Neuschnee entlang der Route von Open-Meteo. Das ist ein Modellwert, und die freie Nutzung gilt nur für nicht kommerzielle Apps. Ohne Daten warnt die App im Winter trotzdem.
+
+**Neu bauen:** `tools/wege/README.md`. Der Service Worker behält Dateien unter `/data/` dauerhaft, neue Daten brauchen deshalb einen neuen Namen (`w2_`).
+
+## Skitouren vom Tal zum Gipfel
+
+`tours.js` zeigt ganze Aufstiege, auch entlang von Pisten. Sie stehen fertig in `data/t1_*.json` und werden mit `tools/touren` aus Skitouren und Pisten in OpenStreetMap zusammengesetzt. Mehrere Wege vom selben Ort auf denselben Gipfel bilden eine Gruppe und stehen in der Liste als ein Eintrag.
+
+- **Nicht vor Ort geprüft:** Die Wege sind berechnet. Was in OpenStreetMap fehlt, fehlt auch hier.
+- **Pistenregeln** (`rule_AT` usw. in `i18n.js`) gelten je Land, nicht je Skigebiet. Quelle: [DAV, Pistentouren in den Alpenländern](https://www.alpenverein.de/artikel/skitouren-auf-pisten-international_541eb00a-b52d-4894-ab1d-19100ce51223), Frankreich: [Leitfaden der Skigebiete](https://www.anmsm.fr/sites/default/files/inline-files/Guide_FNSSDS_ParcoursSkiRandonn%C3%A9e_Automne2022.pdf). Eine freie Quelle dafür, welches Gebiet wann was erlaubt, gibt es nicht.
+- **Schweiz:** `data/s1_*.json` enthält über 5.000 amtliche Skitouren von [swisstopo und SAC](https://data.geo.admin.ch/collections/ch.swisstopo-karto.skitouren), mit SAC-Schwierigkeit und Link zur Beschreibung. Nutzung auch kommerziell erlaubt, die Quelle muss dabeistehen ([Bedingungen](https://www.swisstopo.admin.ch/ogd-conditions)). Rund 1.400 Routen aus fremden Quellen (Petzl-Stiftung, Alpenvereine, Topo-Verlag) sind ausgelassen, weil deren Rechte nicht geklärt sind. Höhen kommen aus dem Geländemodell.
+- **Italien:** Pistenaufstiege stehen in der Liste mit Verbotshinweis und werden im Planer nicht vorgeschlagen.
+- **Von Hand:** `tools/touren/von-hand.json`, bisher nur der Aufstieg unter der Gondel auf die Hohe Salve.
+- **Neu bauen:** `tools/touren/README.md`. Neue Daten brauchen einen neuen Namen (`t2_`), weil `/data/` auf dem Gerät gespeichert bleibt.
 
 ## Konten
 
@@ -81,6 +130,16 @@ Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auc
 `node tests/track.cjs` prüft Pausen und Tempo mit nachgestellten Skitagen.
 
 `node tests/lawine.cjs` prüft Lawinenstufen, Ausfälle des Berichts und Meldungen.
+
+`node tests/offen.cjs` prüft offene, geschlossene und unbekannte Pisten, alte Meldungen und den Neuschnee-Hinweis.
+
+`node tests/sperren.cjs` prüft Klammen, Öffnungszeiten, Schweizer Sperren, Schnee und Umwege.
+
+`node tests/touren.cjs` prüft Daten und Anzeige der Skitouren-Aufstiege.
+
+`node tests/pruefung.cjs` prüft Fälle aus der großen Prüfrunde: jedes Skigebiet für jedes Können, geteilte Links, Datenschutz, Ausfall des GPS.
+
+`node tests/zurueck.cjs` prüft die Zurück-Taste, den Hinweis bei fehlender Hangneigung, beschädigte Daten und den Fragebogen.
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
 

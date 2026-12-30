@@ -127,8 +127,8 @@ const queued = () => store.get('sr.edits', {});
 function noteEdit(id, what) { if (!session()) return; store.set('sr.edits', { ...queued(), [id]: { what, at: newRev() } }); syncSoon(500); }
 const tourChanged = (id) => noteEdit(id, 'edit'), tourDeleted = (id) => noteEdit(id, 'del');
 function editDone(id, e) { const q = queued(); if (q[id]?.at === e.at) { delete q[id]; store.set('sr.edits', q); } } // inzwischen nochmal geändert: bleibt in der Liste
-const localTour = (id) => store.get('sr.tours', []).find((x) => x.id === id);
-function dropTours(ids) { const l = store.get('sr.tours', []), k = l.filter((x) => !ids.has(x.id)); if (k.length < l.length) store.set('sr.tours', k); }
+const localTour = (id) => readTours().find((x) => x.id === id);
+function dropTours(ids) { const l = readTours(), k = l.filter((x) => !ids.has(x.id)); if (k.length < l.length) store.set('sr.tours', k); }
 async function syncTours(S) {
   const same = () => { if (session()?.uid !== S.uid) throw new CloudError(401, 'signed_out'); };
   const remote = new Map((await cloudRows()).map((r) => [r.id, r])); let failed = 0;
@@ -145,16 +145,16 @@ async function syncTours(S) {
     if (e.what === 'del' ? !gone : x && !gone) { if (!(await attempt(() => put(id, e.what === 'del' ? {} : x, e.what === 'del', 'merge')))) continue; }
     editDone(id, e);
   }
-  for (const { id } of store.get('sr.tours', [])) { // erst hochladen, dann herunterladen: Bei vollem Speicher werden alte Linien gröber
+  for (const { id } of readTours()) { // erst hochladen, dann herunterladen: Bei vollem Speicher werden alte Linien gröber
     const x = localTour(id); if (x && !remote.has(id) && !queued()[id]) await attempt(() => put(id, x, false, 'ignore'));
   }
   same(); dropTours(new Set([...remote.values()].filter((r) => r.deleted).map((r) => r.id))); // auf einem anderen Gerät gelöscht
-  const here = new Set(store.get('sr.tours', []).map((x) => x.id));
+  const here = new Set(readTours().map((x) => x.id));
   const need = [...remote.values()].filter((r) => !r.deleted && goodId(r.id) && (!here.has(r.id) || S.revs[r.id] !== r.rev) && !queued()[r.id]).map((r) => r.id);
   for (let i = 0; i < need.length; i += 10) {
     const rows = await my(`/rest/v1/tours?select=data,rev&deleted=is.false&id=in.(${need.slice(i, i + 10).join(',')})`); same();
     const q = queued(), add = new Map(rows.filter((r) => goodTour(r.data) && !q[r.data.id]).map((r) => [r.data.id, r])); if (!add.size) continue;
-    const list = [...store.get('sr.tours', []).filter((x) => !add.has(x.id)), ...[...add.values()].map((r) => r.data)].sort((a, b) => b.date - a.date);
+    const list = [...readTours().filter((x) => !add.has(x.id)), ...[...add.values()].map((r) => r.data)].sort((a, b) => b.date - a.date);
     if (!saveTours(list)) throw new CloudError(0, 'storage_full');
     for (const [id, r] of add) known(id, r.rev);
   }
@@ -186,7 +186,7 @@ function loginDialog(done = () => {}) {
   if (rec) return toast(t('acRec'));
   const wait = store.get('sr.login', null); // Handy hat die App beim Wechsel ins Mailprogramm beendet: direkt weiter zum Code
   if (wait && Date.now() - wait.at < 3600000) return codeDialog(wait.email, done);
-  const n = store.get('sr.tours', []).length;
+  const n = readTours().length;
   openDialog(`<h2>${t('acLogin')}</h2><p class="mut">${t('acEmailHow')}</p>
     <label class="f">${t('acEmail')}<input type="text" id="acMail" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" value="${esc(session()?.email || wait?.email || '')}"></label>
     ${n && !session() ? `<p class="small">${t('acMoves', { n })}</p>` : ''}
@@ -199,7 +199,7 @@ function loginDialog(done = () => {}) {
     btn.disabled = true;
     try { await cloud('/auth/v1/otp', { method: 'POST', body: { email, create_user: true } }); } catch (e) { btn.disabled = false; return toast(authText(e), 6000); }
     store.set('sr.login', { email, at: Date.now() });
-    if (btn.isConnected) codeDialog(email, done);
+    if (btn.isConnected && !$('dlg').hidden) codeDialog(email, done);
   };
 }
 function codeDialog(email, done) {
@@ -218,7 +218,7 @@ function codeDialog(email, done) {
       s = await locked(() => { leaveOther(d?.user?.id); return keepSession(d); });
     } catch (e) { btn.disabled = false; return toast(authText(e), 6000); }
     store.del('sr.login');
-    if (btn.isConnected) closeDialog();
+    if (btn.isConnected && !$('dlg').hidden) closeDialog();
     toast(t('acIn', { e: s.email })); if (syncing) await syncing;
     await syncNow(); if (tabNow === 'profile') renderProfile();
     done(true);
@@ -240,7 +240,7 @@ function ask(title, text, ok, red, run) {
 async function logout() {
   if (syncing) await syncing;
   const ok = await syncNow(), revs = store.get('sr.sync', null)?.revs || {};
-  if (!ok || rec || !store.get('sr.tours', []).every((x) => revs[x.id]) || Object.keys(queued()).length) return toast(t(rec ? 'acRec' : 'acLogoutNo'), 6000);
+  if (!ok || rec || !readTours().every((x) => revs[x.id]) || Object.keys(queued()).length) return toast(t(rec ? 'acRec' : 'acLogoutNo'), 6000);
   clearTimeout(syncLater); const at = session()?.at;
   store.del('sr.session'); store.del('sr.tours'); store.del('sr.plan'); store.del('sr.tour.plan'); dropSettings();
   await cloud('/auth/v1/logout?scope=local', { method: 'POST', token: at }).catch(() => {}); // auf dem Handy ist die Anmeldung schon weg
