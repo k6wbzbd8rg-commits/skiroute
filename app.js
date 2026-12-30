@@ -50,8 +50,8 @@ const cum = (line) => { const d = [0]; for (let i = 1; i < line.length; i++) d.p
 /* ---------- Bereiche ---------- */
 const AREAS = { // app: zu welcher App die Sportart gehört (apps.js). Die Reihenfolge hier ist die Reihenfolge in der App.
   ski: { app: 'ski', kinds: ['p'], color: '#2563eb', em: '🎿', lifts: true },
-  wandern: { app: 'ski', kinds: ['w'], color: '#dc2626', em: '🥾' },
   skitour: { app: 'tour', kinds: ['s'], color: '#7c3aed', em: '⛷️' },
+  wandern: { app: 'tour', kinds: ['w'], color: '#dc2626', em: '🥾' },
   trail: { app: 'tour', kinds: ['w'], color: '#c2410c', em: '🏃' },
   schneeschuh: { app: 'tour', kinds: ['n'], color: '#0e7490', em: '❄️' },
   klettern: { app: 'tour', kinds: [], color: '#78716c', em: '🧗', soon: true },
@@ -1195,10 +1195,12 @@ const bindGpx = (r) => { $('dGpx').onclick = () => saveGpx(title(r), r.ll.map((p
 
 /* ---------- Logbuch ---------- */
 function renderLog() {
-  const all = readTours(), tours = all.filter((x) => isMine(x.area)), away = all.length - tours.length;
+  const all = readTours(), tours = all.filter((x) => isMine(x.area)), away = all.filter((x) => !isMine(x.area));
   const now = seasonOf(Date.now()), season = tours.filter((x) => !x.sim && seasonOf(x.date) >= now); // Saison wie in der Rangliste ab September
   const by = {}; for (const x of season) { const s = by[x.area] ||= { n: 0, up: 0, vert: 0, dist: 0, dur: 0, runs: 0, vmax: 0 }; s.n++; s.up += x.up; s.vert += x.runVert || 0; s.dist += x.dist; s.dur += x.dur; s.runs += x.runs || 0; s.vmax = Math.max(s.vmax, x.vmax || 0); }
   const tot = season.reduce((a, x) => ({ up: a.up + x.up, dist: a.dist + x.dist, dur: a.dur + x.dur, days: a.days.add(new Date(x.date).toDateString()) }), { up: 0, dist: 0, dur: 0, days: new Set() });
+  /* Touren der anderen App sind hier auch zu sehen: Auf dem iPhone-Home-Bildschirm hat jede App ihren eigenen Speicher, ältere Wanderungen liegen dann nur in SkiRoute */
+  const row = (x) => `<div class="tourrow"><button class="ritem" data-t="${x.id}"><span class="grade" style="background:${AREAS[x.area].color}">${AREAS[x.area].em}</span><span class="txt"><b>${esc(x.name)}</b><span class="meta">${fmtDate(x.date)} · ${fmtDur(x.dur)} · ${fmtDist(x.dist)} · ${x.area === 'ski' && x.runVert ? '↓ ' + fmtN(x.runVert) : '↑ ' + fmtN(x.up)} m${x.area === 'ski' ? ' · ' + x.runs + ' ' + t('runs') : ''}${x.pauseMs ? ' · ' + t('planPause') + ' ' + fmtDur(x.pauseMs) : ''}${x.ratio ? ' · ' + (x.ratio >= 1 ? '+' : '') + Math.round((x.ratio - 1) * 100) + ' %' : ''}${x.sim ? ' · ' + t('simShort') : ''}</span></span></button>${x.sim ? '' : `<button class="btn alt" data-gpx="${x.id}" aria-label="${t('gpxTour')}">GPX</button>`}</div>`;
   $('pLog').innerHTML = `<div class="inner">
     <h1>${t('tab_log')}</h1>
     <div class="card stack"><h3>${t('season')}</h3>
@@ -1208,12 +1210,12 @@ function renderLog() {
     ${friendsCard()}
     <div class="card stack"><h3>${t('yourLevel')}</h3>${levelCards()}</div>
     <h3>${t('tours')}</h3>
-    <div class="list">${tours.map((x) => `<div class="tourrow"><button class="ritem" data-t="${x.id}"><span class="grade" style="background:${AREAS[x.area].color}">${AREAS[x.area].em}</span><span class="txt"><b>${esc(x.name)}</b><span class="meta">${fmtDate(x.date)} · ${fmtDur(x.dur)} · ${fmtDist(x.dist)} · ${x.area === 'ski' && x.runVert ? '↓ ' + fmtN(x.runVert) : '↑ ' + fmtN(x.up)} m${x.area === 'ski' ? ' · ' + x.runs + ' ' + t('runs') : ''}${x.pauseMs ? ' · ' + t('planPause') + ' ' + fmtDur(x.pauseMs) : ''}${x.ratio ? ' · ' + (x.ratio >= 1 ? '+' : '') + Math.round((x.ratio - 1) * 100) + ' %' : ''}${x.sim ? ' · ' + t('simShort') : ''}</span></span></button>${x.sim ? '' : `<button class="btn alt" data-gpx="${x.id}" aria-label="${t('gpxTour')}">GPX</button>`}</div>`).join('') || `<p class="empty">${t('noToursYet')}</p>`}</div>
-    ${away ? `<button class="btn alt wide" id="lOther">${OTHER.em} ${t('toursOther', { n: away })} ↗</button>` : ''}</div>`;
+    <div class="list">${tours.map(row).join('') || `<p class="empty">${t('noToursYet')}</p>`}</div>
+    ${away.length ? `<details class="card more"><summary>${OTHER.em} ${t('toursOther', { n: away.length })}</summary><div class="stack" style="margin-top:10px"><div class="list">${away.map(row).join('')}</div><button class="btn alt wide" id="lOther">${t('openOther')} ↗</button></div></details>` : ''}</div>`;
   if ($('lOther')) $('lOther').onclick = () => goOther();
-  $('pLog').querySelectorAll('[data-gpx]').forEach((b) => (b.onclick = () => { const x = tours.find((y) => y.id === b.dataset.gpx); saveGpx(x.name, x.pts); }));
+  $('pLog').querySelectorAll('[data-gpx]').forEach((b) => (b.onclick = () => { const x = all.find((y) => y.id === b.dataset.gpx); saveGpx(x.name, x.pts); }));
   bindFriends();
-  $('pLog').querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => openTour(tours.find((y) => y.id === b.dataset.t))));
+  $('pLog').querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => openTour(all.find((y) => y.id === b.dataset.t))));
 }
 function openTour(tour) {
   const { x } = tourData(tour);
@@ -1262,8 +1264,16 @@ function splitNotice() {
     <div class="card stack" style="gap:2px"><b>${APPS.ski.em} ${APPS.ski.name}</b><span class="small mut">${areasOf(APPS.ski).map(([k]) => t('area_' + k)).join(' · ')}</span></div>
     <div class="card stack" style="gap:2px"><b>${APPS.tour.em} ${APPS.tour.name}</b><span class="small mut">${areasOf(APPS.tour).map(([k]) => t('area_' + k)).join(' · ')}</span></div>
     <button class="btn ${moved ? '' : 'alt '}wide" id="sGo">${t('openOther')} ↗</button><button class="btn ${moved ? 'alt ' : ''}wide" id="sStay">${t('stayHere')}</button>`);
-  const seen = () => { delete profile.splitNew; saveProfile(); closeDialog(); };
+  const seen = () => { delete profile.splitNew; profile.walkSeen = true; saveProfile(); closeDialog(); };
   $('sGo').onclick = () => { seen(); goOther(); }; $('sStay').onclick = seen;
+}
+/* Wandern gehörte bis Dezember 2026 zu SkiRoute: einmal Bescheid sagen, wer es dort benutzt hat */
+const walkMoved = () => APP === APPS.ski && !profile.walkSeen && (profile.apps?.ski?.area === 'wandern' || readTours().some((x) => x.area === 'wandern'));
+function walkNotice() {
+  openDialog(`<h2>${AREAS.wandern.em} ${t('walkTitle')}</h2><p class="mut">${t('walkText')}</p>
+    <button class="btn wide" id="sGo">${t('openOther')} ↗</button><button class="btn alt wide" id="sStay">${t('stayHere')}</button>`);
+  const seen = () => { profile.walkSeen = true; if (profile.apps.ski.area === 'wandern') profile.apps.ski.area = 'ski'; saveProfile(); closeDialog(); };
+  $('sGo').onclick = () => { profile.apps.tour = { ...profile.apps.tour, on: true, area: 'wandern' }; seen(); goOther(); }; $('sStay').onclick = seen;
 }
 let resetArm = 0;
 function confirmReset() { if (Date.now() - resetArm < 4000) return true; resetArm = Date.now(); toast(t('resetConfirm')); return false; }
@@ -1274,7 +1284,7 @@ $('avatar').onclick = () => showTab('profile');
 function onboarding(step = 0) {
   if (step === 0) {
     openDialog(`<h2>${t('welcome')}</h2><p class="mut">${t('welcome_' + APP.id)}</p>
-      <div class="stack">${areasOf(APP, false).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
+      <div class="stack">${areasOf(APP).length === 1 ? `<button class="btn wide" data-a="${areasOf(APP)[0][0]}">${t('letsGo')}</button>` : areasOf(APP, false).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
       <button class="btn alt wide" id="oOther" style="flex-direction:column;gap:2px"><span>${OTHER.em} ${t('openOther')} ↗</span><span class="small mut" style="font-weight:400">${otherSports()}</span></button>
       <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>`);
     $('oOther').onclick = () => goOther();
@@ -1353,7 +1363,7 @@ initSafety();
 initOpen();
 gridReady.then(() => refreshRoutes());
 
-if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); }
+if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); else if (walkMoved()) walkNotice(); }
 addEventListener('hashchange', () => openLink(location.href));
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') {
   const first = !navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});

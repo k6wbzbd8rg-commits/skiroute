@@ -31,7 +31,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     });
     await ctx.addInitScript(([c, a]) => { if (localStorage.getItem('sr.profile')) return; localStorage.setItem('sr.profile', JSON.stringify({ onboarded: true, area: a, levels: { wandern: 3, trail: 3 }, apps: { ski: { on: true }, tour: { on: true, area: a } } })); localStorage.setItem('sr.view', JSON.stringify({ c, z: 12.5 })); }, [c, tour ? 'trail' : 'wandern']);
     const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
-    await page.clock.install({ time: new Date(time) }); await page.goto(base + (tour ? 'touren/' : ''));
+    await page.clock.install({ time: new Date(time) }); await page.goto(base + 'touren/');
     await page.waitForFunction(() => mapReady && PLACES && lastList.length > 0, null, { timeout: 60000 });
     return { page, ctx };
   }

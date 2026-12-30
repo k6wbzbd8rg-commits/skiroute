@@ -2,8 +2,8 @@
 
 Zwei Apps für die Alpen aus einer Codebasis:
 
-- **SkiRoute** (`/`): Ski & Snowboard, Wandern
-- **GipfelRoute** (`/touren/`, Arbeitsname): Skitour, Trailrunning, Schneeschuh, später Klettern & Hochtour
+- **SkiRoute** (`/`): Ski & Snowboard
+- **GipfelRoute** (`/touren/`, Arbeitsname): Skitour, Wandern, Trailrunning, Schneeschuh, später Klettern & Hochtour
 
 Beide laufen als Web-App im Handy-Browser, mit echtem Standort, Karte, Satellit und 3D-Gelände.
 
@@ -17,10 +17,23 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 - **Name, Adresse, Voreinstellungen:** `apps.js`, dazu Titel und Beschreibung in der jeweiligen `index.html` und `manifest.webmanifest`. Farben stehen in `style.css` unter `:root[data-app=tour]`. In `i18n.js` stehen `{app}` und `{other}` für die Namen.
 - **Neues Skript:** in beide `index.html` und in `CORE` in `sw.js` eintragen. `tests/apps.cjs` prüft das.
 - **App-Dateien geändert:** `V` in `sw.js` erhöhen. Bei schwachem Empfang startet die App nach 3 Sekunden mit der gespeicherten Fassung, und die wird nur mit neuem `V` erneuert. `tests/start.cjs` prüft den Start.
-- **Links:** Gehört die Sportart eines geteilten Links zur anderen App, leitet `openLink` dorthin weiter. Links von vor der Teilung funktionieren so weiter.
+- **Links:** Gehört die Sportart eines geteilten Links zur anderen App, leitet `openLink` dorthin weiter. Links von vor der Teilung und Wander-Links aus SkiRoute funktionieren so weiter.
+- **Wandern** gehörte bis Dezember 2026 zu SkiRoute. Wer es dort benutzt hat, bekommt einmal einen Hinweis (`walkNotice`). Das Logbuch zeigt Touren der anderen App zum Aufklappen.
 - **Speicher:** Touren, Profil, Freunde und Meldungen sind gemeinsam. Laufende Aufnahme, letzte Route und Kartenebenen hat jede App für sich (`appKey`). Vom iPhone-Home-Bildschirm gestartete Web-Apps haben jeweils einen eigenen Speicher.
 
 - **Neue Tourendaten:** `data/cells.json` ist ein kleiner Auszug aus `data/places.json` (`cell`, `chunks`), damit Karte und Liste vor den Ortsnamen da sind. Kommen Kacheln dazu, beide unter neuem Namen anlegen.
+
+## Ortssuche
+
+Orte kommen aus `data/orte-1.json` (Overture Maps, OpenStreetMap, ODbL; gebaut mit `tools/orte/bauen.py`), Hütten, Gipfel und Touren aus `data/places.json`. Beim Tippen geht nichts ins Internet. Nur der Knopf „Im Internet suchen“ fragt Nominatim, weil dessen [Regeln](https://operations.osmfoundation.org/policies/nominatim/) Vorschläge beim Tippen verbieten. Sie verlangen auch, dass sich die Abfrage ohne App-Update abschalten lässt: `"ortssuche": false` in `dienste.json`.
+
+## Impressum und Datenschutz
+
+`recht.html` gilt für beide Apps. Stellen mit `class="fehlt"` müssen vor der Veröffentlichung ausgefüllt sein (`node tests/recht.cjs --fertig`). Jeder fremde Dienst muss in beiden Tabellen stehen, auch das prüft `tests/recht.cjs`.
+
+## Handy-App
+
+`handy/` verpackt die Web-App mit Capacitor für iPhone und Android, siehe [handy/README.md](handy/README.md). `native.js` ersetzt dort, was dem eingebauten Browser fehlt, zum Beispiel die Aufnahme bei gesperrtem Bildschirm. Im Browser macht die Datei nichts.
 
 ## Tag- und Nachtmodus
 

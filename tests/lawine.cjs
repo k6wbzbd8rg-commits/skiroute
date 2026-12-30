@@ -32,7 +32,7 @@ const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-1.j
       for (const [k, v] of Object.entries(init)) localStorage.setItem(k, JSON.stringify(v)); }, [area, init]);
     const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
     await page.clock.install({ time: new Date(time) });
-    await page.goto(base + (['ski', 'wandern'].includes(area) ? '' : 'touren/') + hash);
+    await page.goto(base + (area === 'ski' ? '' : 'touren/') + hash);
     await page.waitForFunction((link) => mapReady && PLACES && (link || lastList.length > 0), !!hash, { timeout: 60000 }); // ein Link springt an seine Stelle, dort muss keine Tour liegen
     await page.waitForFunction(() => !lawBusy && lawRegions);
     return { page, state, ctx };

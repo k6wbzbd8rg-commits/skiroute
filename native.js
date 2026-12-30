@@ -53,14 +53,18 @@ if (NATIVE) (() => {
   /* Sicherung: Handys dürfen den Speicher des eingebauten Browsers aufräumen. Touren und Profil liegen deshalb zusätzlich als Dateien in der App. */
   const DIR = 'sicherung', at = (k) => ({ path: `${DIR}/${encodeURIComponent(k)}.txt`, directory: 'DATA' }), due = new Map(), raw = Storage.prototype, set = raw.setItem, del = raw.removeItem, clear = raw.clear;
   let line = Promise.resolve(); const run = (f) => (line = line.then(f).catch((e) => console.warn('Sicherung', e?.message)));
-  const save = (k) => { clearTimeout(due.get(k)); due.set(k, setTimeout(() => { due.delete(k); const v = localStorage.getItem(k); run(() => (v === null ? Files.deleteFile(at(k)) : Files.writeFile({ ...at(k), data: v, encoding: 'utf8', recursive: true }))); }, 1000)); };
-  const fresh = !localStorage.length;
+  const put1 = (k) => { clearTimeout(due.get(k)); due.delete(k); const v = localStorage.getItem(k); run(() => (v === null ? Files.deleteFile(at(k)) : Files.writeFile({ ...at(k), data: v, encoding: 'utf8', recursive: true }))); };
+  const save = (k) => { clearTimeout(due.get(k)); due.set(k, setTimeout(put1, 1000, k)); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) [...due.keys()].forEach(put1); }); // danach kann das Handy die App jederzeit beenden
+  const fresh = !localStorage.getItem('sr.profile') && !localStorage.getItem('sr.cleared'); // leer, aber nicht absichtlich gelöscht
   raw.setItem = function (k, v) { set.call(this, k, v); if (this === localStorage) save(k); };
   raw.removeItem = function (k) { del.call(this, k); if (this === localStorage) save(k); };
   raw.clear = function () { clear.call(this); if (this === localStorage) { due.forEach(clearTimeout); due.clear(); set.call(localStorage, 'sr.cleared', '1'); run(() => Files.rmdir({ path: DIR, directory: 'DATA', recursive: true })); } }; // absichtlich gelöscht: nicht wiederherstellen
   if (fresh) (async () => {
-    const l = (await Files.readdir({ path: DIR, directory: 'DATA' }).catch(() => ({ files: [] }))).files.map((f) => f.name || f).filter((n) => n.endsWith('.txt')); if (!l.length) return;
+    const l = (await Files.readdir({ path: DIR, directory: 'DATA' }).catch(() => ({ files: [] }))).files.map((f) => f.name || f).filter((n) => n.endsWith('.txt')); if (!l.includes('sr.profile.txt')) return;
     const all = []; for (const n of l) all.push([decodeURIComponent(n.slice(0, -4)), (await Files.readFile({ path: `${DIR}/${n}`, directory: 'DATA', encoding: 'utf8' })).data]);
-    if (rec) return; due.forEach(clearTimeout); due.clear(); for (const [k, v] of all) set.call(localStorage, k, v); location.reload();
+    let busy = false; try { busy = !!rec; } catch {} // app.js ist hier manchmal noch nicht geladen
+    if (busy) return; due.forEach(clearTimeout); due.clear(); for (const [k, v] of all) set.call(localStorage, k, v); location.reload();
   })().catch((e) => console.warn('Sicherung', e?.message));
+  else Object.keys(localStorage).forEach(save); // falls beim letzten Mal etwas nicht mehr gesichert wurde
 })();
