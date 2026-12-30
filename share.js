@@ -155,38 +155,43 @@ function myStats(now = Date.now()) {
 const friends = () => { const l = store.get('sr.friends', []); return Array.isArray(l) ? l.filter((f) => f && typeof f === 'object' && f.id) : []; };
 const rankVal = (s, k = rankBy) => (k === 'days' ? fmtN(s.days) : fmtN(s[k]) + ' m');
 function friendsCard() {
-  const now = seasonOf(Date.now()), all = [{ ...myStats(), me: true, name: profile.name || t('frYou') }, ...friends()];
+  const now = seasonOf(Date.now()), all = [{ ...myStats(), me: true, name: profile.name || t('frYou') }, ...allFriends()];
   const cur = all.filter((x) => x.season === now).sort((a, b) => b[rankBy] - a[rankBy]), old = all.filter((x) => x.season !== now);
   const pos = (x) => 1 + cur.filter((y) => y[rankBy] > x[rankBy]).length; // gleiche Werte, gleicher Platz
-  const row = (x, p) => `<li class="${x.me ? 'me' : ''}"><b>${p}</b><span>${esc(x.name || t('frFriend'))}${x.me && profile.name ? ` (${t('frYou')})` : ''}${x.me ? '' : `<small>${p === '–' ? t('frOld') : t('frAsOf', { d: fmtDate(x.at) })}</small>`}</span><span class="v">${p === '–' ? '' : rankVal(x)}</span>${x.me ? '<span></span>' : `<button class="icon" data-rm="${esc(x.id)}" aria-label="${esc(t('frRemove', { n: x.name || t('frFriend') }))}">✕</button>`}</li>`;
-  return `<div class="card stack" id="frCard"><h3>🏆 ${t('frTitle')}</h3>
+  const row = (x, p) => `<li class="${x.me ? 'me' : ''}"><b>${p}</b><span>${esc(x.name || t('frFriend'))}${x.me && profile.name ? ` (${t('frYou')})` : ''}${x.me ? '' : `<small>${p === '–' ? t('frOld') : t('frAsOf', { d: fmtDate(x.at) })}</small>`}</span><span class="v">${p === '–' ? '' : rankVal(x)}</span>${x.me ? '<span></span>' : `<span>${x.pid ? `<button class="icon" data-pid="${x.pid}" aria-label="${esc(t('soCheer', { n: x.name || t('frFriend') }))}">👋</button>` : ''}<button class="icon" data-rm="${esc(x.id)}" aria-label="${esc(t('frRemove', { n: x.name || t('frFriend') }))}">✕</button></span>`}</li>`;
+  return `<div class="card stack" id="frCard"><h3>🏆 ${t('frTitle')}</h3>${socialTop()}
     ${all.length > 1 ? `<div class="seg">${RANKS.map((k) => `<button data-by="${k}" aria-pressed="${k === rankBy}">${t('frBy_' + k)}</button>`).join('')}</div><p class="hint">${t('frNote_' + rankBy)}</p>
     <ol class="rank">${cur.map((x) => row(x, pos(x))).join('')}${old.map((x) => row(x, '–')).join('')}</ol>` : `<p class="mut">${t('frEmpty')}</p>`}
     <button class="btn wide" id="frInvite">${t('frInvite')}</button>
     <div class="row" style="flex-wrap:nowrap"><input type="text" id="frLink" placeholder="${t('frPaste')}" aria-label="${t('frPaste')}" autocomplete="off"><button class="btn alt" id="frOpen">${t('frOpen')}</button></div>
-    <p class="hint">${t('frHow')}</p></div>`;
+    ${sharing() ? '' : `<p class="hint">${t('frHow')}</p>`}${socialEnd()}</div>`;
 }
 let rmArm = null;
 function bindFriends() {
   $('frCard').querySelectorAll('[data-by]').forEach((b) => (b.onclick = () => { rankBy = b.dataset.by; renderLog(); }));
   $('frCard').querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => {
     if (rmArm !== b.dataset.rm) { rmArm = b.dataset.rm; return toast(t('resetConfirm')); }
-    rmArm = null; store.set('sr.friends', friends().filter((f) => f.id !== b.dataset.rm)); renderLog();
+    rmArm = null; const live = liveFriends().find((f) => f.id === b.dataset.rm), rest = () => { store.set('sr.friends', friends().filter((f) => f.id !== b.dataset.rm)); renderLog(); };
+    if (live) attempt(async () => { await rpc('friend_drop', { p_pid: live.pid }); await pullSocial(); }).then((ok) => ok && rest()); else rest();
   }));
-  $('frInvite').onclick = () => (profile.name ? invite() : askName(invite));
+  bindSocial($('frCard'));
+  $('frInvite').onclick = () => (signedIn() && !sharing() ? shareOn(inviteReady) : profile.name ? invite() : askName(invite));
   $('frOpen').onclick = () => {
     const v = $('frLink').value.trim(), hz = /#m=\S+/.exec(v); if (!v) return $('frLink').focus();
     if (hz) { location.hash = hz[0]; $('frLink').value = ''; return openHazardLink(); }
     if (!openLink(v)) toast(t('shareBad'), 6000);
   };
 }
-function invite() { const s = myStats(); return sendLink(APP.name, t('frText_' + APP.id), linkUrl(['f', myId(), profile.name, s.season, s.days, s.down, s.up, Date.now()])); }
+/* Nach dem Einschalten noch einmal tippen lassen: Handys öffnen das Teilen-Menü nur direkt nach einem Tipp */
+function inviteReady() { openDialog(`<h2>${t('frInvite')}</h2><button class="btn wide" id="frGo">${t('frInvite')}</button><button class="btn alt wide" id="frX">${t('close')}</button>`); $('frX').onclick = closeDialog; $('frGo').onclick = () => { closeDialog(); invite(); }; }
+function invite() { const s = myStats(), code = social()?.me?.code; return sendLink(APP.name, t('frText_' + APP.id), linkUrl(['f', myId(), profile.name, s.season, s.days, s.down, s.up, Date.now(), ...(code ? [code] : [])])); }
 function askName(then) {
   openDialog(`<h2>${t('yourName')}</h2><p class="mut">${t('frNeedName')}</p><input type="text" id="frName" maxlength="40" aria-label="${t('yourName')}"><button class="btn wide" id="frNameOk">${t('frInvite')}</button><button class="btn alt wide" id="frNameX">${t('cancel')}</button>`);
   $('frNameX').onclick = closeDialog;
   $('frNameOk').onclick = () => { const n = $('frName').value.trim(); if (!n) return $('frName').focus(); profile.name = n; saveProfile(); renderAvatar(); closeDialog(); if (tabNow === 'log') renderLog(); then(); };
 }
-function openFriendLink([, id, name, season, days, down, up, at]) {
+function openFriendLink([, id, name, season, days, down, up, at, code]) {
+  code = CLOUD_ON && /^[0-9a-f]{32}$/.test(code) ? code : null; // Einladung aus einem Konto: danach aktualisiert sich der Stand von selbst
   const f = { id: str(id, 24), name: str(name, 40), season: num(season, 2020, 2100), days: num(days, 0, 366), down: num(down, 0, 1e7), up: num(up, 0, 1e7), at: num(at, 1.6e12, Date.now() + 864e5) };
   if (!/^\w{8,24}$/.test(f.id) || [f.season, f.days, f.down, f.up, f.at].some((v) => v === null)) return false;
   if (f.id === profile.fid) { toast(t('frOwn'), 6000); if (!isOnboarded()) onboarding(0); return true; }
@@ -197,7 +202,7 @@ function openFriendLink([, id, name, season, days, down, up, at]) {
     if (i < 0) list.push(f); else if (list[i].at < f.at) list[i] = f; // ältere Links überschreiben keinen neueren Stand
     const ok = store.set('sr.friends', list); showTab('log'); toast(ok ? t('frAdded', { n }) : t('storeFull'), ok ? 3500 : 7000);
   };
-  if (known && isOnboarded()) { add(); return true; } // schon in der Rangliste: nur den Stand erneuern, ohne neue Einladung hin und her
+  if (known && isOnboarded() && (!code || !signedIn() || liveFriends().some((x) => x.id === f.id))) { add(); return true; } // schon in der Rangliste: nur den Stand erneuern, ohne neue Einladung hin und her
   openDialog(`<h2>${esc(t('frInvites', { n }))}</h2>
     <div class="stats">${RANKS.map((k) => `<div class="stat"><b>${rankVal(f, k)}</b><span>${t('frBy_' + k)}</span></div>`).join('')}</div>
     ${profile.name ? '' : `<label class="f">${t('yourName')}<input type="text" id="frName" maxlength="40"></label>`}
@@ -206,6 +211,10 @@ function openFriendLink([, id, name, season, days, down, up, at]) {
   const done = () => { closeDialog(); if (!isOnboarded()) onboarding(0); };
   $('frYes').onclick = async () => {
     if (!profile.name) { const v = $('frName').value.trim(); if (!v) { $('frName').focus(); return toast(t('frNeedName')); } profile.name = v; saveProfile(); renderAvatar(); }
+    if (code) { // mit Konto verbinden; ohne Anmeldung merken, bis es eins gibt
+      const l = store.get('sr.frcodes', []); if (!l.includes(code)) store.set('sr.frcodes', [...l, code].slice(-20));
+      if (signedIn()) { add(); closeDialog(); return shareOn(async () => { if (syncing) await syncing; await syncNow(); redrawLog(); if (liveFriends().some((x) => x.id === f.id)) toast(t('frAdded', { n })); }); }
+    }
     add(); closeDialog(); await invite(); if (!isOnboarded() && $('dlg').hidden) onboarding(0);
   };
   $('frAdd').onclick = () => { add(); done(); };
