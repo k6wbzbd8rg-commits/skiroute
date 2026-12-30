@@ -139,4 +139,6 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 
 `node tests/zurueck.cjs` prüft die Zurück-Taste, den Hinweis bei fehlender Hangneigung, beschädigte Daten und den Fragebogen.
 
+`node tests/vergleich.cjs` prüft Funde aus dem Vergleichstest: Höhenmeter, Kürzen, Notruf-Position, Gefahrenwarnung, Steilheit nicht geladen, Karte nach einem Funkloch.
+
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).

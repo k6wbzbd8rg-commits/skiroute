@@ -41,7 +41,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     for (let i = 0; i < r.ll.length; i++) { t += 4000; rec.kf = null; await onPos({ coords: { longitude: r.ll[i][0], latitude: r.ll[i][1], accuracy: 5 }, timestamp: t }, r.alts?.[i] ?? 1000); }
   });
   const begin = async () => { await page.click('#rStart'); await page.waitForFunction(() => rec || !$('dlg').hidden); while (!(await page.evaluate(() => !!rec))) { if (await page.isVisible('#lawGo')) await page.click('#lawGo'); /* ohne Lagebericht fragt die App nach */ await page.waitForTimeout(200); } };
-  const stop = async () => { await page.click('#rStop'); await page.waitForSelector('#dOk'); await page.click('#dOk'); };
+  const stop = async () => { await page.click('#rStop'); await page.click('#rStop'); await page.waitForSelector('#dOk'); await page.click('#dOk'); };
   await begin(); await walk(); check('Ausgeschaltet bleibt es still', !(await said()).length); await stop();
 
   await page.evaluate(() => showTab('map')); await plan(); await page.click('[data-voice]');

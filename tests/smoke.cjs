@@ -46,7 +46,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   }, legs);
   const start = async () => { await page.click('#tabs [data-t="rec"]'); await page.click('#rStart'); await page.waitForFunction(() => rec); };
   await start(); await drive([[1400, 1900, 420], [1900, 1400, 200], [1400, 1900, 420], [1900, 1400, 200]]);
-  await page.click('#rStop'); await page.waitForSelector('#dOk');
+  await page.click('#rStop'); await page.click('#rStop'); await page.waitForSelector('#dOk');
   let tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
   check('Skitag: 2 Abfahrten', tour.runs === 2, tour.runs); check('Skitag: 2 Lifte', tour.lifts === 2, tour.lifts);
   await page.click('#dOk');
@@ -56,7 +56,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   await page.evaluate(async () => { let t = rec.testT, lat = rec.testLat; for (let i = 1; i <= 300; i++) { const car = i > 120; t += 5000; lat += car ? 0.0009 : 0.00002; await onPos({ coords: { longitude: 10.3, latitude: lat, accuracy: 5 }, timestamp: t }, 1400); } driveCheck(); });
   check('Hinweis während der Autofahrt', await page.isVisible('#drStop')); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/auto-hinweis.png' });
   await page.click('#drGo'); await page.evaluate(() => driveCheck()); check('„Weiter“ gibt Ruhe', !(await page.isVisible('#drStop')));
-  await page.click('#rStop'); await page.waitForSelector('#dDrive'); check('Meldung beginnt oben', await page.evaluate(() => $('dlgBody').scrollTop === 0 && $('dDrive').getBoundingClientRect().top > 0)); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/auto-ende.png' });
+  await page.click('#rStop'); await page.click('#rStop'); await page.waitForSelector('#dDrive'); check('Meldung beginnt oben', await page.evaluate(() => $('dlgBody').scrollTop === 0 && $('dDrive').getBoundingClientRect().top > 0)); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/auto-ende.png' });
   const whole = await page.evaluate(() => store.get('sr.tours', [])[0]);
   await page.click('#dDrive'); await page.click('#dCancel'); check('Abbrechen behält die Fahrt', await page.isVisible('#dDrive')); await page.click('#dDrive'); await page.click('#dTrim');
   tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
@@ -64,7 +64,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   await page.evaluate(() => closeDialog());
 
   /* Pause unten vor dem Lift darf den Lift nicht zum Aufstieg machen */
-  await start(); await drive([[1900, 1400, 200], [1400, 1400, 1800], [1400, 1900, 420], [1900, 1400, 200]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+  await start(); await drive([[1900, 1400, 200], [1400, 1400, 1800], [1400, 1900, 420], [1900, 1400, 200]]); await page.click('#rStop'); await page.click('#rStop'); await page.waitForSelector('#dOk');
   tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
   check('Pause im Tal: 2 Abfahrten, 1 Lift', tour.runs === 2 && tour.lifts === 1, `${tour.runs}/${tour.lifts}`);
   await page.click('#dOk');
@@ -74,7 +74,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   await start(); await drive([[1400, 1900, 420], [1900, 1650, 100]]); await stand(1200);
   check('Laufende Pause sichtbar', await page.isVisible('#pauseNow'), await page.textContent('#pauseNow'));
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/pause-live.png' });
-  await drive([[1650, 1400, 100]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+  await drive([[1650, 1400, 100]]); await page.click('#rStop'); await page.click('#rStop'); await page.waitForSelector('#dOk');
   tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
   check('Pause erkannt', Math.abs(tour.pauseMs / 60000 - 20) < 1.5 && tour.runs === 1 && tour.runMs < 260000, `Pause ${(tour.pauseMs / 60000).toFixed(1)} min, bergab ${(tour.runMs / 60000).toFixed(1)} min`);
   check('Ablauf nach dem Beenden', (await page.locator('.flow > *').count()) === 3);
@@ -95,7 +95,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   await start(); await drive([[1400, 1900, 420], [1900, 1400, 200], [1400, 1900, 420], [1900, 1400, 200]]);
   const tEnd = await page.evaluate(() => rec.testT);
   await page.evaluate(async () => { let t = rec.testT, lat = rec.testLat; for (let s = 0; s < 900; s += 5) { t += 5000; lat += 0.0009; await onPos({ coords: { longitude: 10.3, latitude: lat, accuracy: 5 }, timestamp: t }, 1400 - s / 5); } }); // Heimfahrt mit 72 km/h
-  await page.click('#rStop'); await page.waitForSelector('#dMap');
+  await page.click('#rStop'); await page.click('#rStop'); await page.waitForSelector('#dMap');
   const long = await page.evaluate(() => store.get('sr.tours', [])[0]); await page.click('#dMap');
   await page.evaluate((tEnd) => { const P = replay.legs[0].pts; replay.tap(P.findLast((p) => p.t <= tEnd).c); }, tEnd);
   if (process.env.SHOTS) { await page.locator('#rpCutB').scrollIntoViewIfNeeded(); await page.waitForFunction(() => !map.isMoving()); await page.screenshot({ path: process.env.SHOTS + '/trim1.png' }); }
@@ -118,7 +118,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   if (resume) {
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/resume.png' });
     await resume.click(); await page.waitForFunction(() => rec);
-    await drive([[1600, 1400, 80]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+    await drive([[1600, 1400, 80]]); await page.click('#rStop'); await page.click('#rStop'); await page.waitForSelector('#dOk');
     tour = await page.evaluate(() => store.get('sr.tours', [])[0]);
     check('Fortgesetzt und gespeichert', tour.runs === 1 && tour.lifts === 1 && tour.up > 480 && tour.up < 520, `${tour.runs}/${tour.lifts}, ${tour.up} m`);
     await page.click('#dOk'); await page.reload(); await ready(); await page.waitForTimeout(500);
@@ -132,7 +132,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     let n = 2e5; while (n >= 1) { try { localStorage.setItem('voll', (localStorage.getItem('voll') || '') + 'x'.repeat(n)); } catch { n = Math.floor(n / 2); } }
   });
   const top = await page.evaluate(() => store.get('sr.tours', [])[0].id);
-  await start(); await drive([[1900, 1400, 200]]); await page.click('#rStop'); await page.waitForSelector('#dOk');
+  await start(); await drive([[1900, 1400, 200]]); await page.click('#rStop'); await page.click('#rStop'); await page.waitForSelector('#dOk');
   check('Voller Speicher: Tour gesichert', await page.evaluate((id) => store.get('sr.tours', [])[0].down > 400 && store.get('sr.tours', [])[0].id !== id, top));
   await page.click('#dOk');
 

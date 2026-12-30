@@ -7,7 +7,8 @@ let tourKeys = new Set(), tourIndex = null, tourKind = 'all'; // all | tour | pi
 function loadTourIndex() {
   startPlaces();
   return (tourIndex ||= Promise.all([placesReady, ...TOUR_SETS.map((s) => getJSON(`data/${s}_index.json`))]).then(([, ...sets]) => {
-    if (sets.some((d) => !d)) { tourIndex = null; return; } // ohne Netz: beim nächsten Mal wieder versuchen
+    if (sets.some((d) => !d)) { tourIndex = null; MISSING.add('tours'); return; } // ohne Netz: beim nächsten Mal wieder versuchen
+    MISSING.delete('tours'); if (!PLACES) tourIndex = null; // Ortsnamen fehlen noch: beim nächsten Mal die Tournamen für die Suche nachtragen
     sets.forEach((d, i) => {
       const s = TOUR_SETS[i] + '_'; d.c.forEach((k) => tourKeys.add(s + k)); d.hide.forEach((id) => TOUR_HIDE.add(id)); Object.assign(TOUR_NAMES, d.names);
       if (PLACES) for (const [n, lon, lat, id, key] of d.r) PLACES.routes.push([n, 's', lon, lat, id, s + key]);
@@ -20,7 +21,7 @@ async function loadTours(key) { // Kachel mit den vorhandenen, den zusammengeset
 }
 function loadTourChunk(key) {
   if (!tourKeys.has(key)) return null;
-  return (TOUR_CHUNKS[key] ||= getJSON(`data/${key}.json`).then((d) => { if (d) decodeChunk(d); else delete TOUR_CHUNKS[key]; }));
+  return (TOUR_CHUNKS[key] ||= getJSON(`data/${key}.json`).then((d) => { if (d) { MISSING.delete(key); decodeChunk(d); } else { delete TOUR_CHUNKS[key]; MISSING.add(key); } }));
 }
 /* Zusätzliche Angaben aus den Daten an die Route hängen */
 function tourExtras(rt, r) {

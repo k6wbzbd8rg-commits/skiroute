@@ -108,15 +108,14 @@ function trimTour(x, i, j) {
     const { i: _i, j: _j, open, ...rest } = part; segs.push({ ...rest, vmax: +rest.vmax.toFixed(2), ...(s.n && { n: s.n }) });
   }
   const sum = (k, f) => segs.reduce((m, s) => m + (s.k === k ? s[f] : 0), 0), count = (k) => segs.filter((s) => s.k === k).length;
-  const len = (l) => cum(l.map((p) => p.c)).at(-1), alts = (l) => l.map((p) => p.a).filter((a) => a !== null);
-  const share = (f) => { const whole = f(all); return whole ? f(pts) / whole : 0; }; // Anteil an der ganzen Aufnahme, gemessen an den gespeicherten Punkten
-  const climb = (l, dir) => { const a = alts(l).map((v) => v * dir); return a.length ? gainOf(a) : 0; };
+  /* Anteil an der ganzen Aufnahme, mit derselben Rechnung wie beim Speichern: Wackeln in Pausen zählt nicht */
+  const W = analyseTrack(all, x.area), part = {}; for (const k of ['dist', 'up', 'down']) part[k] = W[k] ? Math.min(1, A[k] / W[k]) : 0;
   const quiet = segs.filter((s) => s.k === 'lift' || s.k === 'pause');
   const edge = (p) => (i > 0 && p.t - t0 < 6000) || (j < x.pts.length - 1 && t1 - p.t < 6000); // am Schnitt zählt das Tempo schon das Abgeschnittene mit
   const vmax = pts.reduce((m, p) => (edge(p) || quiet.some((s) => p.t >= s.t0 && p.t <= s.t1) ? m : Math.max(m, p.v ?? 0)), 0) || A.vmax;
   const { ratio, ...keep } = x; // der Vergleich mit dem Plan galt für die ganze Aufnahme
   return { ...keep, date: i ? t0 : x.date, dur: t1 - t0, moving: t1 - t0 - sum('pause', 'ms'), pauseMs: sum('pause', 'ms'), runMs: sum('run', 'ms'), liftMs: sum('lift', 'ms'), segs,
-    dist: Math.round(x.dist * share(len)), up: Math.round(x.up * share((l) => climb(l, 1))), down: Math.round(x.down * share((l) => climb(l, -1))), vmax: Math.min(x.vmax, vmax),
+    dist: Math.round(x.dist * part.dist), up: Math.round(x.up * part.up), down: Math.round(x.down * part.down), vmax: Math.min(x.vmax, vmax),
     runs: count('run'), lifts: count('lift'), runVert: sum('run', 'hm'), pts: x.pts.slice(i, j + 1) };
 }
 function trimDialog(x, i, j) {
