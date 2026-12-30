@@ -119,6 +119,10 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 - **Von Hand:** `tools/touren/von-hand.json`, bisher nur der Aufstieg unter der Gondel auf die Hohe Salve.
 - **Neu bauen:** `tools/touren/README.md`. Neue Daten brauchen einen neuen Namen (`t2_`), weil `/data/` auf dem Gerät gespeichert bleibt.
 
+## Konten
+
+`account.js` bietet Anmeldung per E-Mail-Code und sichert Touren, Profil und Meldungen online (Supabase). Ohne Anmeldung bleibt alles auf dem Gerät. Solange `config.js` nicht ausgefüllt ist, erscheint keine Anmeldung. Einrichtung: [konto/EINRICHTEN.md](konto/EINRICHTEN.md).
+
 ## Test
 
 `node tests/apps.cjs` prüft die Aufteilung in zwei Apps, Weiterleitung von Links und Übernahme bisheriger Daten.
@@ -138,3 +142,5 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 `node tests/zurueck.cjs` prüft die Zurück-Taste, den Hinweis bei fehlender Hangneigung, beschädigte Daten und den Fragebogen.
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
+
+`node tests/konto.cjs` prüft Anmeldung und Abgleich gegen eine echte Postgres-Datenbank, die Anmeldung von Supabase ist dabei nachgebaut.
