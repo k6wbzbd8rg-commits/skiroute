@@ -56,7 +56,7 @@ function bindShare(r) {
   $('dShare').onclick = () => {
     const h = fmtDur((r.plan === 'match' ? r.fullH : totalH(r)) * 3600000);
     let text = r.plan === 'ski' ? t('shareSki', { p: noPlace(r) ? r.steps.find((x) => x.name)?.name || APP.name : r.place.name, t: h, d: fmtDist(r.stat.runM), l: r.stat.lifts }) : t('shareTour', { p: title(r), d: fmtDist(r.len), u: fmtN(r.gain), t: h });
-    if (r.other) text += ` ${t('famMeet')}: ${r.pause.name}.`;
+    if (r.other) text += ` ${t('famMeet')}: ${r.pause.name}${r.at ? `, ${t('about', { t: `${fmtDate(r.at)} ${atH(r, meetAtH(r))}` })}` : ''}.`;
     if (r.kind === 's' || r.kind === 'n') text += ` ${t('shareLaw')}`;
     sendLink(title(r), text, routeLink(r));
   };
@@ -91,7 +91,7 @@ function linkFailed() { closeDialog(); toast(t('shareGone'), 7000); if (!isOnboa
 /* Angaben prüfen; was fehlt oder unbekannt ist, bekommt einen üblichen Wert */
 function readAsk(a, area, place, c) {
   a = a && typeof a === 'object' ? a : {}; const known = PLAN_PREFS[area === 'ski' ? 'ski' : 'walk'], prefs = Array.isArray(a.prefs) ? known.filter((p) => a.prefs.includes(p)) : [], level = lvl(a.level) || 2, level2 = lvl(a.level2);
-  return { area, place: { name: str(place, 60) || t('sharedRoute'), c }, level, hours: num(a.hours, 1, 8) || 4, prefs, brk: !!a.brk, start: str(a.start, 40) || null, starts: null, seed: Number.isInteger(num(a.seed, 1, 999)) ? a.seed : 1, two: !!level2, level2: level2 || Math.max(1, level - 1) };
+  return { area, place: { name: str(place, 60) || t('sharedRoute'), c }, level, hours: num(a.hours, 1, 8) || 4, prefs, brk: !!a.brk, start: str(a.start, 40) || null, at: num(a.at, 1.7e12, 4e12), starts: null, seed: Number.isInteger(num(a.seed, 1, 999)) ? a.seed : 1, two: !!level2, level2: level2 || Math.max(1, level - 1) };
 }
 async function openShared(area, make) {
   loadingDialog(); useArea(area); if (!(await mapLoaded())) return linkFailed();
@@ -192,11 +192,12 @@ function openFriendLink([, id, name, season, days, down, up, at]) {
   if (f.id === profile.fid) { toast(t('frOwn'), 6000); if (!isOnboarded()) onboarding(0); return true; }
   const n = f.name || t('frFriend');
   const twin = friends().find((x) => x.id !== f.id && x.name && x.name.toLowerCase() === f.name.toLowerCase()); // gleicher Name, andere Kennung: oft dieselbe Person mit neuem Handy oder Browser
-  const add = () => {
+  const known = friends().find((x) => x.id === f.id), add = () => {
     const swap = twin && $('frSwap')?.checked, list = friends().filter((x) => !swap || x.id !== twin.id), i = list.findIndex((x) => x.id === f.id);
     if (i < 0) list.push(f); else if (list[i].at < f.at) list[i] = f; // ältere Links überschreiben keinen neueren Stand
     const ok = store.set('sr.friends', list); showTab('log'); toast(ok ? t('frAdded', { n }) : t('storeFull'), ok ? 3500 : 7000);
   };
+  if (known && isOnboarded()) { add(); return true; } // schon in der Rangliste: nur den Stand erneuern, ohne neue Einladung hin und her
   openDialog(`<h2>${esc(t('frInvites', { n }))}</h2>
     <div class="stats">${RANKS.map((k) => `<div class="stat"><b>${rankVal(f, k)}</b><span>${t('frBy_' + k)}</span></div>`).join('')}</div>
     ${profile.name ? '' : `<label class="f">${t('yourName')}<input type="text" id="frName" maxlength="40"></label>`}

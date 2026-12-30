@@ -34,7 +34,7 @@ async function planPdf(r) {
   text(title(r), 54, { b: 1 }); y += 6;
   const facts = r.plan === 'ski' ? [fmtDur(r.planH * 3600000), fmtDist(r.stat.runM) + ' ' + t('planPistes'), r.stat.lifts + ' ' + t('lifts'), fmtN(r.top) + ' m ' + t('highest')] : [fmtDur((r.planH || r.fullH) * 3600000), fmtDist(r.len), '↑ ' + fmtN(r.gain) + ' m', fmtN(r.top) + ' m ' + t('highest')];
   if (r.other) facts.unshift(`${t('famGroup', { n: r.group + 1 })} (${t('level' + r.lv)})`);
-  text(facts.join('  ·  '), 28, { col: '#374151' }); y += 10;
+  text(facts.join('  ·  '), 28, { col: '#374151' }); if (r.at) text(t('planFromTo', { s: startText(r), t: atH(r, r.planH) }) + (r.other ? ` · ${t('famMeet')}: ${r.pause.name}, ${t('about', { t: atH(r, meetAtH(r)) })}` : ''), 28, { b: 1 }); y += 10;
   if (!lawStopped(r)) text(t(r.steps ? 'planPdfHow' : 'planPdfHowWalk'), 28, { b: 1, col: '#b0008a' }); y += 14;
   if (r.plan === 'ski') { const i = openInfo(r); font(24); const l = lines(i[1], PDF_W - 2 * PDF_M - 40), h = l.length * 33 + 26; x.fillStyle = i[0] === 'okbox' ? '#dcfce7' : i[0] === 'warn' ? '#fef3c7' : '#fee2e2'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
   if (lawKind(area, r) === 'full') { const i = lawPdf(r); font(24); const l = i[1].flatMap((s) => lines(s, PDF_W - 2 * PDF_M - 40)), h = l.length * 33 + 26; x.fillStyle = i[0] === 'stop' ? '#fee2e2' : '#fef3c7'; x.fillRect(PDF_M, y, PDF_W - 2 * PDF_M, h); x.fillStyle = '#111827'; l.forEach((s, n) => x.fillText(s, PDF_M + 20, y + 36 + n * 33)); y += h + 18; }
@@ -60,7 +60,7 @@ async function planPdf(r) {
         text(s.k === 'dl' ? `↓ ${fmtN(s.hm)} m · ${t('planLiftDown')}` : `↑ ${fmtN(s.hm)} m${st(s.st)}`, 26, { x: X, w: W, col: '#4b5563' });
       }
       rule();
-      if (!paused && s.d1 >= mid - 1) { paused = true; if (r.other) note('●', t('famMeet') + ': ' + r.pause.name, r.waitH > 1 / 60 ? t('famWait', { t: fmtDur(r.waitH * 3600000) }) : '', r.brk ? '45 min' : ''); else note('☕', t('planPause') + (r.pause ? ': ' + r.pause.name : ''), r.pause?.tip ? t('tip_' + r.pause.tip) : '', '45 min'); }
+      if (!paused && s.d1 >= mid - 1) { paused = true; if (r.other) note('●', t('famMeet') + ': ' + r.pause.name + (r.at ? `, ${t('about', { t: atH(r, meetAtH(r)) })}` : ''), r.waitH > 1 / 60 ? t('famWait', { t: fmtDur(r.waitH * 3600000) }) : '', r.brk ? '45 min' : ''); else note('☕', t('planPause') + (r.pause ? ': ' + r.pause.name : ''), r.pause?.tip ? t('tip_' + r.pause.tip) : '', '45 min'); }
       while (tips.length && tips[0].d <= s.d1 + (s.k === 'run' ? 1 : 250)) { const q = tips.shift(); note('★', t('planTip') + ': ' + q.name, t('tip_' + q.id)); }
     }
   } else if (r.pois?.length) { page(); text(t('planOnWay'), 44, { b: 1 }); y += 10; for (const p of r.pois.slice(0, 20)) text(`${p.name}${p.ele ? ' (' + fmtN(p.ele) + ' m)' : ''}`, 30); }

@@ -85,7 +85,7 @@ function lawFound(pts) {
 function lawAt(pts) {
   const c = lawClock(), { found, hole } = lawFound(pts);
   const day = (d) => {
-    const D = lawDays[d], o = { lv: 0, at: D?.at || 0, part: hole, ids: [] }; let top = null;
+    const D = lawDays[d], o = { day: d, lv: 0, at: D?.at || 0, part: hole, ids: [] }; let top = null;
     for (const { r, inside } of found.values()) {
       const v = D?.r?.[r.i]; if (!v) { if (inside) o.part = true; continue; }
       if (!top || v[0] > top[0]) { top = v; o.reg = r; }
@@ -183,6 +183,7 @@ function lawCard(pts, o = {}) {
   return `<div class="law ${adv}" role="${adv === 'stop' ? 'alert' : 'note'}">
     <div class="lawh"><span class="lawn" style="background:${LAW_COL[col]};color:${col === 0 || col >= 4 ? '#fff' : '#111'}">${col || '?'}</span><span><b>${lawHead(l, adv)}</b>${name ? `<span class="small">${esc(name)}</span>` : ''}</span></div>
     ${adv === 'stop' ? `<p><b>${t('lawDont')}</b></p>` : ''}<p>${lawText(l, o.route)}</p>
+    ${probHtml(l)}
     ${lines.length ? `<p class="small">${lines.map(esc).join('<br>')}</p>` : ''}
     <p class="small"><a href="${esc(lawLink(reg))}" target="_blank" rel="noopener">${t('lawRead')}</a>${l.lv ? ` · ${t('lawSource', { s: esc(svc || 'EAWS'), t: lawWhen(l.at) })}` : ''}${l.lv && (l.old || lawFailed) ? `<br><b>${t('lawOld')}</b>` : ''}</p></div>`;
 }
@@ -190,6 +191,27 @@ function lawCard(pts, o = {}) {
 function lawSlot(id, pts, o = {}) {
   lawSlots[id] = { pts, o }; loadLaw();
   return `<div id="${id}" class="lawslot">${lawCard(pts, o)}</div>`;
+}
+/* Lawinenprobleme mit Höhe und Hangrichtung aus dem ausführlichen Bericht. Nur zur Erklärung: sie ändern keine Warnung und keine Farbe. */
+const PROB_URL = 'https://static.avalanche.report/eaws_bulletins/{d}/{d}-{s}.json', PROBS = {}, PROB_ASP = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const PROB_KIND = ['new_snow', 'wind_slab', 'persistent_weak_layers', 'wet_snow', 'gliding_snow'];
+function loadProbs(day, svc) {
+  const k = day + svc, o = PROBS[k]; if (o && (o.busy || o.m || Date.now() - o.at < 5 * 60000) && !(o.m && Date.now() - o.at > 3 * 3600000)) return;
+  const n = (PROBS[k] = { at: Date.now(), busy: true, m: o?.m || null }), ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+  fetch(PROB_URL.split('{d}').join(day).replace('{s}', svc), { signal: ctl.signal }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!Array.isArray(d?.bulletins)) return; const m = {}, lim = (v) => (v === 'treeline' ? v : +v > 0 && +v < 5000 ? +v : null);
+    for (const b of d.bulletins) {
+      const list = (b.avalancheProblems || []).filter((p) => PROB_KIND.includes(p.problemType)).slice(0, 5).map((p) => ({ k: p.problemType, a: PROB_ASP.filter((x) => p.aspects?.includes(x)), lo: lim(p.elevation?.lowerBound), hi: lim(p.elevation?.upperBound) }));
+      for (const g of b.regions || []) m[g.regionID] = list;
+    }
+    n.m = m;
+  }).catch(() => {}).finally(() => { clearTimeout(tm); n.busy = false; drawLawSlots(); });
+}
+function probHtml(l) {
+  if (!l.lv || !l.reg?.s || !l.day) return ''; loadProbs(l.day, l.reg.s);
+  const list = PROBS[l.day + l.reg.s]?.m?.[l.reg.i]; if (!list?.length) return '';
+  const names = t('aspects').split(' '), alt = (v, k) => (v === 'treeline' ? t(k + 'Tree') : v ? t(k, { e: fmtN(v) }) : '');
+  return `<div class="small"><b>${t('probTitle')}</b>${list.map((p) => `<br>${t('prob_' + p.k)}: ${[alt(p.lo, 'probLo'), alt(p.hi, 'probHi'), p.a.length === 8 ? t('probAll') : p.a.length ? t('probAsp', { a: p.a.map((x) => names[PROB_ASP.indexOf(x)]).join(', ') }) : ''].filter(Boolean).join(', ') || t('probOpen')}`).join('')}</div>`;
 }
 function drawLawSlots() { for (const [id, s] of Object.entries(lawSlots)) { const el = $(id); if (el) el.innerHTML = lawCard(s.pts, s.o); else delete lawSlots[id]; }
   document.querySelectorAll('[data-fit]').forEach((el) => { const r = ROUTES.get(el.dataset.fit); if (r) el.outerHTML = fitTag(r); }); }
@@ -356,8 +378,8 @@ function renderSafe() {
   $('pSafe').innerHTML = `<div class="inner">
     <h1>${t('tab_safe')}</h1>
     <div class="card stack"><h3>${t('emergency')}</h3><p>${t('emergencyText')}</p><a class="btn red" href="tel:112">112</a>
-      <div class="row"><a class="btn alt" style="flex:1" href="tel:140">🇦🇹 140</a><a class="btn alt" style="flex:1" href="tel:1414">🇨🇭 1414</a><a class="btn alt" style="flex:1;text-align:center;padding-inline:6px" href="tel:144">Wallis 144</a></div>
-      <button class="btn alt wide" id="sPos">📍 ${t('posShow')}</button><p id="posOut" class="posout" hidden></p></div>
+      <div class="row"><a class="btn alt" style="flex:1" href="tel:140">🇦🇹 140</a><a class="btn alt" style="flex:1" href="tel:1414">🇨🇭 1414</a><a class="btn alt" style="flex:1;text-align:center;padding-inline:6px" href="tel:144">${t('wallis')} 144</a></div>
+      <button class="btn alt wide" id="sPos">📍 ${t('posShow')}</button><p id="posOut" class="posout" hidden></p><button class="btn alt wide" id="sSend" hidden>${t('posSend')}</button><p class="hint">${t('posNote')}</p></div>
     <h2>${t('avalancheReport')}</h2>
     ${w ? `<b>${t('lawWatched')}: ${esc(w.name)}</b>${lawSlot('lawWatched', [w.c])}` : ''}
     ${same ? '' : `<b>${esc(here.name)}</b>${lawSlot('lawHere', [here.c])}<button class="btn" id="lawWatch">${t('lawWatch')}</button>`}
@@ -369,13 +391,14 @@ function renderSafe() {
   $('pSafe').querySelectorAll('[data-hz]').forEach((b) => (b.onclick = () => openHazard(hz[+b.dataset.hz])));
   $('sHz').onclick = reportHazard;
   $('sPos').onclick = () => {
-    const q = rec && !rec.sim ? rec.pts.at(-1) : null, out = (s) => { const el = $('posOut'); if (el) { el.hidden = false; el.innerHTML = s; } };
-    const last = q ? `<b>${q.c[1].toFixed(5)}, ${q.c[0].toFixed(5)}</b><br>${t('posLast', { t: clockTime(q.t), m: fmtN(Math.max(0, Math.round((Date.now() - q.t) / 60000))) })}` : ''; if (q) out(last); // sofort da, auch wenn gleich kein GPS mehr kommt
+    const old = lastPos || store.get('sr.lastPos', null), keep = old?.c?.length === 2 && old.c.every(Number.isFinite) && Date.now() - old.t < 12 * 3600000 ? old : null; // höchstens 12 Stunden alt
+    const q = (rec && !rec.sim ? rec.pts.at(-1) : null) || keep, out = (s, c, ms) => { const el = $('posOut'), b = $('sSend'); if (!el) return; el.hidden = false; el.innerHTML = s; b.hidden = false; b.onclick = () => sendLink(t('posTitle'), `${t('posTitle')}: ${c[1].toFixed(5)}, ${c[0].toFixed(5)} (${fmtDate(ms)}, ${clockTime(ms)})`, `https://www.openstreetmap.org/?mlat=${c[1].toFixed(5)}&mlon=${c[0].toFixed(5)}#map=16/${c[1].toFixed(5)}/${c[0].toFixed(5)}`); };
+    const last = q ? `<b>${q.c[1].toFixed(5)}, ${q.c[0].toFixed(5)}</b><br>${t('posLast', { t: clockTime(q.t), m: fmtN(Math.max(0, Math.round((Date.now() - q.t) / 60000))) })}` : ''; if (q) out(last, q.c, q.t); // sofort da, auch wenn gleich kein GPS mehr kommt
     if (!('geolocation' in navigator)) return toast(t('noGeo'));
     toast(t('locating'), 15000);
     navigator.geolocation.getCurrentPosition(async (p) => {
       hideToast(); const c = [p.coords.longitude, p.coords.latitude], a = await Promise.race([elevAt(...c), new Promise((ok) => setTimeout(ok, 1500))]), h = Number.isFinite(a) ? a : p.coords.altitude; if (!$('posOut')) return;
-      const now = `<b>${c[1].toFixed(5)}, ${c[0].toFixed(5)}</b><br>± ${fmtN(p.coords.accuracy)} m${Number.isFinite(h) ? ` · ${fmtN(h)} m` : ''} · ${clockTime(p.timestamp)}`; out(!q || p.coords.accuracy <= 100 ? now : last + '<br><br>' + now); // eine grobe Ortung ersetzt den genauen Punkt nicht
+      const now = `<b>${c[1].toFixed(5)}, ${c[0].toFixed(5)}</b><br>± ${fmtN(p.coords.accuracy)} m${Number.isFinite(h) ? ` · ${fmtN(h)} m` : ''} · ${clockTime(p.timestamp)}`; const good = !q || p.coords.accuracy <= 100; if (p.coords.accuracy <= 100) showMe(c, p.coords.accuracy); out(good ? now : last + '<br><br>' + now, good ? c : q.c, good ? p.timestamp : q.t); // eine grobe Ortung ersetzt den genauen Punkt nicht
     }, (e) => toast(t(e.code === 1 ? 'geoDenied' : 'geoFail')), { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
   };
   if ($('lawWatch')) $('lawWatch').onclick = () => lawWatch(here);
