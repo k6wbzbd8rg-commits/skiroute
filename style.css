@@ -298,3 +298,7 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 .soask{background:var(--panel2)}
 .cheer{margin:0}
 div.ritem{cursor:default}
+.mk-friend{border:2px solid #fff;border-radius:12px;background:#7c3aed;color:#fff;font:700 13px/1.2 system-ui;padding:5px 9px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 2px 6px #0006;z-index:3}
+.mk-friend.old{background:#64748b}
+#bLive.on{background:#7c3aed;border-color:#7c3aed}
+#bLive{position:absolute;right:54px;top:0}

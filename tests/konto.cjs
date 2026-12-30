@@ -226,6 +226,30 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   await ce.evaluate(() => closeDialog()); await ce.evaluate((h) => openLink(h), link); await ce.click('#frYes'); await ce.waitForFunction(() => liveFriends().length === 1, null, { timeout: 15000 });
   check('Einladungslink: beide befreundet', (await ce.evaluate(() => liveFriends()[0].name)) === 'Anna Echt' && (await count("select count(*) from friends where state='yes'")) === 2 && (await ce.evaluate(() => allFriends().length)) === 1);
 
+  /* Live-Standort: Anna mit Ben und Cem befreundet */
+  const at = (page, lon, lat) => page.context().setGeolocation({ longitude: lon, latitude: lat, accuracy: 8 }); // Ben steht 1,1 km nördlich von Anna
+  for (const [p, lat] of [[an, 46.98], [be, 46.99], [ce, 46.98]]) { await p.context().grantPermissions(['geolocation']); await at(p, 10.3, lat); await p.evaluate(() => closeDialog()); await again2(p); }
+  const tick = (page) => page.evaluate(async () => { for (let i = 0; i < 40 && (!liveFix || liveBusy); i++) await new Promise((r) => setTimeout(r, 100)); await liveTick(); return liveNow().map((f) => f.name + ' ' + metres(f.m)).join(); });
+  const moved = async (page, lat) => { await at(page, 10.3, lat); await page.waitForFunction((lat) => liveFix && Math.abs(liveFix.c[1] - lat) < 1e-6, lat, { timeout: 10000 }); }; // die laufende Ortung meldet den neuen Punkt von selbst
+  const shareLive = async (page, who) => { await log(page); await page.click('#frLive'); await page.click('#liGo'); await said(page, 'liNobody'); await page.locator('label.row', { hasText: who }).locator('input').check(); await page.click('#liGo'); await said(page, 'soAge'); await page.check('#liAge'); await page.waitForTimeout(100); await shot(page, 'live-start'); await page.click('#liGo'); await page.waitForFunction(() => liveOn() && $('dlg').hidden); };
+  check('Live: anfangs aus, keine Ortung', (await count('select count(*) from live')) === 0 && await an.evaluate(() => !liveOn() && liveWatch === null));
+  await shareLive(an, 'Ben Echt'); check('Live einseitig: niemand sieht etwas', (await tick(an)) === '' && (await be.evaluate(() => rpc('live_put', { p_lon: 10.3, p_lat: 46.98 }))) === null);
+  await again2(be); await log(be); check('Ben erfährt, dass Anna mit ihm teilt', /teilt den Live-Standort mit dir/.test(await be.textContent('#frCard')));
+  await shareLive(be, 'Anna Echt'); check('Live gegenseitig: Ben sieht Anna', (await tick(be)) === 'Anna Echt 1,1 km', await tick(be)); check('Anna sieht Ben', (await tick(an)) === 'Ben Echt 1,1 km');
+  await an.evaluate(() => { showTab('map'); map.jumpTo({ center: [10.3, 46.985], zoom: 12.5 }); }); await an.waitForTimeout(800); await shot(an, 'live-karte');
+  check('Freund als Markierung auf der Karte', (await an.textContent('.mk-friend')) === 'Ben Echt' && await an.isVisible('#bLive.on')); await an.click('#bLive'); await shot(an, 'live-liste'); await an.evaluate(() => closeDialog());
+  await ce.evaluate(async (p) => { await rpc('live_start', { p_pids: [p], p_hours: 99 }); }, await psql("select pid from people p join auth.users u on u.id=p.user_id where email='anna@test.de'"));
+  check('Nicht ausgewählt: Cem sieht Anna nicht, höchstens 8 Stunden', (await ce.evaluate(() => rpc('live_put', { p_lon: 10.3, p_lat: 46.98 }))).length === 0 && (await count("select count(*) from live where until > now() + interval '8 hours'")) === 0);
+  check('Einzelheiten nur für die Beteiligten gesperrt', (await an.evaluate(() => my('/rest/v1/live?select=*').then(() => 'offen', (e) => e.status))) === 403);
+  await moved(be, 47.2); await tick(be); check('Zu weit weg: nicht zu sehen', (await tick(an)) === '');
+  await moved(be, 46.99); await tick(be);
+  await psql("update live set at = now() - interval '6 minutes' where lat between 46.985 and 46.995"); check('Alter Punkt: nicht mehr zu sehen', (await tick(an)) === '');
+  await tick(be); check('Wieder online: wieder zu sehen', (await tick(an)) === 'Ben Echt 1,1 km');
+  await be.click('#frLive'); await be.click('#liOff'); await be.waitForFunction(() => liveWatch === null); await be.waitForTimeout(500);
+  check('Beenden löscht den Punkt sofort', (await count("select count(*) from live l join auth.users u on u.id=l.user_id where email='ben@test.de'")) === 0 && (await tick(an)) === '' && !(await an.$('.mk-friend')));
+  await psql("update live set until = now() - interval '1 second'"); await an.evaluate(() => liveTick()); check('Zeit abgelaufen: Ortung aus', await an.evaluate(() => !liveOn() && liveWatch === null));
+  await ce.evaluate(() => rpc('live_stop'));
+
   /* Ablehnen, Melden, Blockieren, fremder Zugriff */
   const pid = (m) => psql(`select pid from people p join auth.users u on u.id=p.user_id where email='${m}@test.de'`), P = { an: await pid('anna'), be: await pid('ben'), ce: await pid('cem') };
   const R = (page, f, b) => page.evaluate(([f, b]) => rpc(f, b).then((x) => x ?? 'ok', (e) => 'Fehler ' + e.status), [f, b]);

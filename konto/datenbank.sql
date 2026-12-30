@@ -106,8 +106,18 @@ create table if not exists public.cheers (
   day date not null default current_date, kind text not null check (kind in ('bravo', 'race', 'ride')), primary key (who, whom, day)
 );
 
+-- Live-Standort: je Person höchstens eine Zeile mit dem letzten Punkt, kein Verlauf. live_with: Wen habe ich ausgewählt?
+create table if not exists public.live (
+  user_id uuid primary key references public.people (user_id) on delete cascade,
+  until timestamptz not null, lon double precision, lat double precision, at timestamptz
+);
+create table if not exists public.live_with (
+  who uuid not null references public.live (user_id) on delete cascade,
+  whom uuid not null references public.people (user_id) on delete cascade, primary key (who, whom)
+);
+
 do $$ declare n text; begin
-  foreach n in array array['people', 'friends', 'blocks', 'reports', 'members', 'scores', 'cheers'] loop
+  foreach n in array array['people', 'friends', 'blocks', 'reports', 'members', 'scores', 'cheers', 'live', 'live_with'] loop
     execute format('alter table public.%I enable row level security', n);
     execute format('revoke all on public.%I from anon, authenticated', n);
   end loop;
@@ -155,7 +165,8 @@ as $$ declare u uuid := auth.uid(); s int := public.sr_season(); begin
   return json_build_object(
     'season', s,
     'me', (select json_build_object('nick', coalesce(nick, ''), 'code', code) from public.people where user_id = u),
-    'friends', (select coalesce(json_agg(json_build_object('pid', p.pid, 'fid', p.fid, 'name', p.name, 'season', p.season, 'days', p.days, 'down', p.down, 'up', p.up, 'at', floor(extract(epoch from p.at) * 1000)) order by p.name), '[]')
+    'friends', (select coalesce(json_agg(json_build_object('pid', p.pid, 'fid', p.fid, 'name', p.name, 'season', p.season, 'days', p.days, 'down', p.down, 'up', p.up, 'at', floor(extract(epoch from p.at) * 1000),
+        'live', exists (select 1 from public.live l join public.live_with w on w.who = l.user_id where l.user_id = p.user_id and w.whom = u and l.until > now())) order by p.name), '[]')
       from public.friends f join public.people p on p.user_id = case when f.a = u then f.b else f.a end where u in (f.a, f.b) and f.state = 'yes' and not public.sr_blocked(u, p.user_id)),
     'asks', (select coalesce(json_agg(json_build_object('pid', p.pid, 'nick', public.sr_nick(p.user_id)) order by f.at), '[]')
       from public.friends f join public.people p on p.user_id = f.a where f.b = u and f.state = 'ask' and not public.sr_blocked(u, p.user_id)),
@@ -194,6 +205,7 @@ as $$ declare u uuid := public.sr_me(); o uuid; begin
   select user_id into o from public.people where pid = p_pid;
   update public.friends set state = 'no' where a = o and b = u and state = 'ask'; if found then return; end if;
   delete from public.friends where state = 'yes' and ((a = u and b = o) or (a = o and b = u));
+  delete from public.live_with where (who = u and whom = o) or (who = o and whom = u);
 end $$;
 
 -- Wettbewerb je Skigebiet und Saison
@@ -244,6 +256,7 @@ as $$ declare u uuid := public.sr_me(); o uuid; begin
   insert into public.blocks (who, whom, nick) values (u, o, public.sr_nick(o)) on conflict do nothing;
   delete from public.friends where (a = u and b = o) or (a = o and b = u);
   delete from public.cheers where (who = u and whom = o) or (who = o and whom = u);
+  delete from public.live_with where (who = u and whom = o) or (who = o and whom = u);
 end $$;
 create or replace function public.unblock(p_pid uuid) returns void language sql security definer set search_path = ''
 as $$ delete from public.blocks where who = auth.uid() and md5(whom::text)::uuid = p_pid $$;
@@ -253,9 +266,35 @@ as $$ declare u uuid := public.sr_me(); o uuid := public.sr_reach(u, p_pid); beg
   insert into public.reports (who, whom, why, nick) select u, o, p_why, coalesce(nick, name) from public.people where user_id = o on conflict do nothing;
 end $$;
 
+-- Live-Standort teilen: nur mit ausgewählten Freunden, höchstens 8 Stunden. p_pids: ["pid", ...]. Liefert das Ende in Millisekunden.
+create or replace function public.live_start(p_pids jsonb, p_hours int) returns bigint language plpgsql security definer set search_path = ''
+as $$ declare u uuid := public.sr_me(); e timestamptz := now() + make_interval(hours => least(greatest(p_hours, 1), 8)); begin
+  delete from public.live where user_id = u or until < now();
+  insert into public.live (user_id, until) values (u, e);
+  insert into public.live_with (who, whom) select u, p.user_id from public.people p
+  where p.pid::text in (select jsonb_array_elements_text(p_pids)) and exists (select 1 from public.friends f where f.state = 'yes' and ((f.a = u and f.b = p.user_id) or (f.a = p.user_id and f.b = u)));
+  return floor(extract(epoch from e) * 1000);
+end $$;
+create or replace function public.live_stop() returns void language sql security definer set search_path = ''
+as $$ delete from public.live where user_id = auth.uid() $$;
+-- Eigenen Punkt ablegen und die anderen holen. Sehen kann man sich nur gegenseitig: beide befreundet, beide haben einander
+-- ausgewählt, beide Punkte jünger als 5 Minuten, höchstens 15 km auseinander. null: Teilen ist beendet.
+create or replace function public.live_put(p_lon double precision, p_lat double precision) returns json language plpgsql security definer set search_path = ''
+as $$ declare u uuid := public.sr_me(); begin
+  if p_lon not between -180 and 180 or p_lat not between -90 and 90 then raise exception 'bad_place' using errcode = 'P0001'; end if;
+  update public.live set lon = p_lon, lat = p_lat, at = now() where user_id = u and until > now(); if not found then return null; end if;
+  update public.live set lon = null, lat = null, at = null where at < now() - interval '15 minutes' and user_id <> u; -- liegen gebliebene Punkte löschen
+  return (select coalesce(json_agg(json_build_object('pid', x.pid, 'name', x.name, 'lon', x.lon, 'lat', x.lat, 'age', floor(x.age), 'm', round(x.m)) order by x.m), '[]') from (
+    select p.pid, p.name, l.lon, l.lat, extract(epoch from now() - l.at) as age,
+      2 * 6371000 * asin(least(1, sqrt(power(sin(radians(l.lat - p_lat) / 2), 2) + cos(radians(p_lat)) * cos(radians(l.lat)) * power(sin(radians(l.lon - p_lon) / 2), 2)))) as m
+    from public.live_with w join public.live_with v on v.who = w.whom and v.whom = u join public.live l on l.user_id = w.whom join public.people p on p.user_id = l.user_id
+    where w.who = u and l.until > now() and l.at > now() - interval '5 minutes' and not public.sr_blocked(u, l.user_id)
+      and exists (select 1 from public.friends f where f.state = 'yes' and ((f.a = u and f.b = l.user_id) or (f.a = l.user_id and f.b = u)))) x where x.m <= 15000);
+end $$;
+
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('sr_season', 'sr_me', 'sr_blocked', 'sr_nick', 'sr_reach',
-    'social_put', 'social_off', 'social_state', 'friend_code', 'friend_ask', 'friend_yes', 'friend_drop', 'comp_join', 'comp_leave', 'comp_put', 'comp_list', 'cheer', 'block', 'unblock', 'report') loop
+    'social_put', 'social_off', 'social_state', 'friend_code', 'friend_ask', 'friend_yes', 'friend_drop', 'comp_join', 'comp_leave', 'comp_put', 'comp_list', 'cheer', 'block', 'unblock', 'report', 'live_start', 'live_stop', 'live_put') loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname not like 'sr\_%' then execute format('grant execute on function %s to authenticated', f.sig); end if;
   end loop;

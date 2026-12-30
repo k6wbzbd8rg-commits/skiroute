@@ -68,6 +68,7 @@ Tempo zählt in der Rangliste absichtlich nicht, simulierte Touren auch nicht.
 - **Freunde:** über den Einladungslink oder eine Anfrage aus einer Wettbewerbsliste. Der Stand aktualisiert sich bei jedem Abgleich.
 - **Wettbewerb:** Höhenmeter bergab je Skigebiet und Saison (ab September), nur für Leute ab 16, die beitreten, mit selbst gewähltem Namen. Höchstens 15.000 Höhenmeter am Tag zählen. Die Zahlen kommen vom Handy, wer unbedingt schummeln will, kann das also.
 - **Kein freier Chat:** Zwischen Leuten gibt es nur feste Grüße, damit niemand Nachrichten prüfen muss.
+- **Live-Standort** (`live.js`): anfangs aus. Freunde sehen sich auf der Karte nur gegenseitig: beide haben einander ausgewählt, beide teilen gerade, höchstens 15 km Abstand. Alle 15 Sekunden geht der letzte Punkt an den Server, gespeichert wird kein Weg. Es endet nach der gewählten Zeit (höchstens 8 Stunden). Läuft nur bei offener App, ein Browser ortet im Hintergrund nicht.
 - **Meldungen prüfen:** im Supabase-Dashboard in der Tabelle `reports`. `nick` ist der gemeldete Name, `whom` das Konto. Ab drei Meldungen wegen des Namens ist er für andere verborgen. Zeilen löschen zeigt ihn wieder, die Zeile des Kontos in `people` löschen nimmt die Person aus allen Listen.
 - **Skigebiete:** `data/gebiete-1.json`, gebaut mit `tools/gebiete/bauen.py` aus den Pisten und Liften in `data/c_*.json` und den Namen von LiftRadar (CC BY 4.0). Kleine Lifte ohne Eintrag zählen für keinen Wettbewerb. Die Kennungen stehen in der Datenbank, beim Neubauen also nicht ändern.
 

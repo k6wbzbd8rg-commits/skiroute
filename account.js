@@ -231,7 +231,7 @@ function leaveOther(uid) {
   dropTours(new Set(Object.keys(S.revs)));
   dropSettings(); loadProfile();
 }
-function dropSettings() { store.set('sr.profile', { onboarded: true, ...deviceOnly(profile) }); for (const k of [...SHARED, 'sr.sync', 'sr.edits', 'sr.soc', 'sr.frcodes']) store.del(k); }
+function dropSettings() { store.set('sr.profile', { onboarded: true, ...deviceOnly(profile) }); for (const k of [...SHARED, 'sr.sync', 'sr.edits', 'sr.soc', 'sr.frcodes', 'sr.live']) store.del(k); }
 
 /* ---------- Abmelden und Konto löschen ---------- */
 function ask(title, text, ok, red, run) {
@@ -242,7 +242,7 @@ async function logout() {
   if (syncing) await syncing;
   const ok = await syncNow(), revs = store.get('sr.sync', null)?.revs || {};
   if (!ok || rec || !readTours().every((x) => revs[x.id]) || Object.keys(queued()).length) return toast(t(rec ? 'acRec' : 'acLogoutNo'), 6000);
-  clearTimeout(syncLater); const at = session()?.at;
+  await liveStop(); clearTimeout(syncLater); const at = session()?.at;
   store.del('sr.session'); store.del('sr.tours'); store.del('sr.plan'); store.del('sr.tour.plan'); dropSettings();
   await cloud('/auth/v1/logout?scope=local', { method: 'POST', token: at }).catch(() => {}); // auf dem Handy ist die Anmeldung schon weg
   location.reload();
@@ -250,7 +250,7 @@ async function logout() {
 async function deleteAccount() {
   if (syncing) await syncing;
   try { await my('/rest/v1/rpc/delete_account', { method: 'POST', body: {} }); } catch { return toast(t('acOffline'), 6000); }
-  clearTimeout(syncLater); store.del('sr.session'); store.del('sr.sync'); store.del('sr.edits'); store.del('sr.soc'); store.del('sr.frcodes'); sync = { state: '' };
+  clearTimeout(syncLater); store.del('sr.session'); store.del('sr.sync'); store.del('sr.edits'); for (const k of ['sr.soc', 'sr.frcodes', 'sr.live']) store.del(k); liveRun(); sync = { state: '' };
   closeDialog(); renderProfile(); toast(t('acDeleted'), 6000);
 }
 
@@ -277,7 +277,7 @@ const bindSavedHint = () => { if ($('acHint')) $('acHint').onclick = () => { nav
 /* Wird am Ende von app.js aufgerufen */
 function startAccount() {
   if (!CLOUD_ON) return;
-  syncSoon(1500);
+  syncSoon(1500); startLive();
   addEventListener('storage', (e) => { // die andere App oder ein zweites Fenster hat sich an- oder abgemeldet; das Profil lädt app.js selbst neu
     if (e.key === 'sr.session' && !rec && JSON.parse(e.oldValue)?.uid !== JSON.parse(e.newValue)?.uid) location.reload();
   });

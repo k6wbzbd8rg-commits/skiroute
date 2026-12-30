@@ -82,7 +82,7 @@ const signedIn = () => !!session() && !session().dead;
 const rpc = (name, body = {}) => my('/rest/v1/rpc/' + name, { method: 'POST', body });
 const social = () => { const s = store.get('sr.soc', null); return signedIn() && s?.uid === session().uid ? s : null; }; // letzter bekannter Stand, damit die Listen auch ohne Netz da sind
 const sharing = () => !!social()?.me;
-async function pullSocial() { const uid = session()?.uid, d = await rpc('social_state'); if (session()?.uid !== uid) return null; const s = { ...d, uid, sig: social()?.sig }; store.set('sr.soc', s); return s; }
+async function pullSocial() { const uid = session()?.uid, d = await rpc('social_state'); if (session()?.uid !== uid) return null; const s = { ...d, uid, sig: social()?.sig }; store.set('sr.soc', s); if (!d.me) store.del('sr.live'); liveRun(); return s; }
 async function putMe() { const s = myStats(); await rpc('social_put', { p_name: profile.name || t('frFriend'), p_fid: myId(), p_season: s.season, p_days: s.days, p_down: Math.round(s.down), p_up: Math.round(s.up) }); }
 const compRows = (r) => (r ? [...r.days].map(([d, h]) => ({ d, h: Math.round(h) })) : []);
 /* Läuft nach jedem Abgleich der Touren, dann kennt dieses Handy auch die Touren der anderen Geräte */

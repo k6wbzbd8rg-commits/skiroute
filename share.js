@@ -158,11 +158,11 @@ function friendsCard() {
   const now = seasonOf(Date.now()), all = [{ ...myStats(), me: true, name: profile.name || t('frYou') }, ...allFriends()];
   const cur = all.filter((x) => x.season === now).sort((a, b) => b[rankBy] - a[rankBy]), old = all.filter((x) => x.season !== now);
   const pos = (x) => 1 + cur.filter((y) => y[rankBy] > x[rankBy]).length; // gleiche Werte, gleicher Platz
-  const row = (x, p) => `<li class="${x.me ? 'me' : ''}"><b>${p}</b><span>${esc(x.name || t('frFriend'))}${x.me && profile.name ? ` (${t('frYou')})` : ''}${x.me ? '' : `<small>${p === '–' ? t('frOld') : t('frAsOf', { d: fmtDate(x.at) })}</small>`}</span><span class="v">${p === '–' ? '' : rankVal(x)}</span>${x.me ? '<span></span>' : `<span>${x.pid ? `<button class="icon" data-pid="${x.pid}" aria-label="${esc(t('soCheer', { n: x.name || t('frFriend') }))}">👋</button>` : ''}<button class="icon" data-rm="${esc(x.id)}" aria-label="${esc(t('frRemove', { n: x.name || t('frFriend') }))}">✕</button></span>`}</li>`;
+  const row = (x, p) => `<li class="${x.me ? 'me' : ''}"><b>${p}</b><span>${esc(x.name || t('frFriend'))}${x.me && profile.name ? ` (${t('frYou')})` : ''}${x.me ? '' : `<small>${p === '–' ? t('frOld') : x.live ? `📍 ${t('liShares')}` : t('frAsOf', { d: fmtDate(x.at) })}</small>`}</span><span class="v">${p === '–' ? '' : rankVal(x)}</span>${x.me ? '<span></span>' : `<span>${x.pid ? `<button class="icon" data-pid="${x.pid}" aria-label="${esc(t('soCheer', { n: x.name || t('frFriend') }))}">👋</button>` : ''}<button class="icon" data-rm="${esc(x.id)}" aria-label="${esc(t('frRemove', { n: x.name || t('frFriend') }))}">✕</button></span>`}</li>`;
   return `<div class="card stack" id="frCard"><h3>🏆 ${t('frTitle')}</h3>${socialTop()}
     ${all.length > 1 ? `<div class="seg">${RANKS.map((k) => `<button data-by="${k}" aria-pressed="${k === rankBy}">${t('frBy_' + k)}</button>`).join('')}</div><p class="hint">${t('frNote_' + rankBy)}</p>
     <ol class="rank">${cur.map((x) => row(x, pos(x))).join('')}${old.map((x) => row(x, '–')).join('')}</ol>` : `<p class="mut">${t('frEmpty')}</p>`}
-    <button class="btn wide" id="frInvite">${t('frInvite')}</button>
+    ${liveBtn()}<button class="btn wide" id="frInvite">${t('frInvite')}</button>
     <div class="row" style="flex-wrap:nowrap"><input type="text" id="frLink" placeholder="${t('frPaste')}" aria-label="${t('frPaste')}" autocomplete="off"><button class="btn alt" id="frOpen">${t('frOpen')}</button></div>
     ${sharing() ? '' : `<p class="hint">${t('frHow')}</p>`}${socialEnd()}</div>`;
 }
@@ -174,7 +174,7 @@ function bindFriends() {
     rmArm = null; const live = liveFriends().find((f) => f.id === b.dataset.rm), rest = () => { store.set('sr.friends', friends().filter((f) => f.id !== b.dataset.rm)); renderLog(); };
     if (live) attempt(async () => { await rpc('friend_drop', { p_pid: live.pid }); await pullSocial(); }).then((ok) => ok && rest()); else rest();
   }));
-  bindSocial($('frCard'));
+  bindSocial($('frCard')); if ($('frLive')) $('frLive').onclick = liveDialog;
   $('frInvite').onclick = () => (signedIn() && !sharing() ? shareOn(inviteReady) : profile.name ? invite() : askName(invite));
   $('frOpen').onclick = () => {
     const v = $('frLink').value.trim(), hz = /#m=\S+/.exec(v); if (!v) return $('frLink').focus();
