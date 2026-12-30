@@ -177,7 +177,7 @@ function snowState(r, start = tripStart()) {
 }
 
 /* ---------- Anzeige ---------- */
-let shutMissing = false;
+let shutMissing = false, waysMissing = false;
 const LIT = [[8, 16], [7, 17], [6, 18], [6, 20], [5, 21], [5, 21], [5, 21], [6, 20], [7, 19], [7, 18], [7, 16], [8, 16]]; // hell von bis je Monat, grob
 function inDark(r, start) { const [a, b] = LIT[start.getMonth()], end = new Date(+start + expectedH(r) * (r.loop || r.plan ? 1 : 2) * 3600000); return start.getHours() < a || end.getHours() >= b || end.getDate() !== start.getDate(); }
 const shutSrc = (c) => (c.src === 'osm' ? `<span>${t('shutSrcOsm')}</span>` : `<a href="${esc(c.src)}" target="_blank" rel="noopener">${t('shutSrc')}</a>`);
@@ -188,14 +188,14 @@ function shutRow(s) {
 }
 function shutHtml(r) {
   const start = tripStart(), l = shutOn(r, start), snow = snowState(r, start), stops = l.filter((s) => s.lv === 'stop'), bad = stops.length || snow?.lv === 'stop', dark = inDark(r, start);
-  const way = stops.some((s) => s.d0 !== null), lv = bad ? 'stop' : l.length || snow?.lv === 'warn' || shutMissing ? 'warn' : 'none';
+  const way = stops.some((s) => s.d0 !== null), lv = bad ? 'stop' : l.length || snow?.lv === 'warn' || shutMissing || waysMissing ? 'warn' : 'none';
   return `<div class="law shut ${lv}" role="${bad ? 'alert' : 'note'}"><h3>${t(stops.length ? 'shutTitleStop' : bad ? 'shutTitleSnow' : lv === 'warn' ? 'shutTitleWarn' : 'shutTitleNone')}</h3>
     <label class="f">${t('shutWhen')}<input type="datetime-local" id="shutAt" value="${localIso(start)}"></label>
     ${l.length ? `<ul class="shutl">${l.slice(0, 6).map(shutRow).join('')}</ul>` : ''}${l.length > 6 ? `<p class="small">${t('shutMore', { n: l.length - 6 })}</p>` : ''}
     ${way ? `<button class="btn wide" id="shutWay">↪ ${t('shutWay')}</button>` : ''}
     ${snow ? `<p>❄️ ${esc(snow.text)}${snow.cm !== undefined ? ` <span class="small">(<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>)</span>` : ''}</p>` : ''}
     ${dark ? `<p>🌙 ${t('shutDark')}</p>` : ''}
-    ${shutMissing ? `<p><b>${t('shutChFail')}</b></p>` : ''}
+    ${shutMissing ? `<p><b>${t('shutChFail')}</b></p>` : ''}${waysMissing ? `<p><b>${t('shutWayFail')}</b></p>` : ''}
     <p class="small">${t('shutUnknown')}</p></div>`;
 }
 function shutBind(r) {
@@ -211,21 +211,25 @@ function shutForRoute(r) { // Platzhalter, füllt sich nach dem Laden selbst
 }
 async function shutLoad(r) {
   const b = boxOf([r.ll]); await gridReady;
-  const [, ch] = await Promise.all([Promise.all(keysFor(b[0] - 0.25, b[1] - 0.25, b[2] + 0.25, b[3] + 0.25).map(loadWays)), loadCH(b), loadSnow(r)]);
-  shutMissing = !ch; drawShut(); return ch;
+  const [ways, ch] = await Promise.all([Promise.all(keysFor(b[0] - 0.25, b[1] - 0.25, b[2] + 0.25, b[3] + 0.25).map(loadWays)), loadCH(b), loadSnow(r)]);
+  shutMissing = !ch; waysMissing = ways.includes(undefined); drawShut(); return ch && !waysMissing;
 }
 /* Fürs PDF: Zeilen und ob abgeraten wird */
 function shutPdf(r) {
   const start = tripStart(), l = shutOn(r, start), s = snowState(r, start);
-  return [l.some((x) => x.lv === 'stop') || s?.lv === 'stop', [...(shutMissing ? [t('shutChFail')] : []), `${t('shutWhen')}: ${fmtDate(+start)}, ${clockTime(+start)}`, ...l.slice(0, 5).map((x) => `${x.c.n || t('shutPart')}: ${x.why}`), ...(s ? [s.text] : []), t('shutUnknown')]];
+  return [l.some((x) => x.lv === 'stop') || s?.lv === 'stop', [...(shutMissing ? [t('shutChFail')] : []), ...(waysMissing ? [t('shutWayFail')] : []), `${t('shutWhen')}: ${fmtDate(+start)}, ${clockTime(+start)}`, ...l.slice(0, 5).map((x) => `${x.c.n || t('shutPart')}: ${x.why}`), ...(s ? [s.text] : []), t('shutUnknown')]];
 }
 /* Vor der Aufnahme noch einmal mit der echten Uhrzeit prüfen */
 async function shutGate(r) {
+  if (area === 'ski' && r?.kind === 'p' && openSt('run', r.id) === 'closed') return new Promise((done) => { // geschlossene Piste: nachfragen statt losschicken
+    openDialog(`<h2>${t('pisteShut')}</h2><div class="law stop"><p>${t('pisteShutText')}</p></div><button class="btn wide" id="shutNo">${t('lawBack')}</button><button class="btn alt wide" id="shutGo">${t('shutGateGo')}</button>`);
+    $('shutNo').onclick = () => { closeDialog(); done(false); }; $('shutGo').onclick = () => { closeDialog(); done(true); };
+  });
   if (!isWalk() || !r) return true;
   const ch = await Promise.race([shutLoad(r).catch(() => false), new Promise((ok) => setTimeout(() => ok(!inCH(boxOf([r.ll]))), 5000))]); // false: die Schweizer Sperren fehlen
   const now = new Date(), stops = shutOn(r, now).filter((s) => s.lv === 'stop'), snow = snowState(r, now), bad = stops.length || snow?.lv === 'stop'; if (!bad && ch) return true;
   return new Promise((done) => {
-    openDialog(`<h2>${t(stops.length ? 'shutTitleStop' : bad ? 'shutTitleSnow' : 'shutGateMiss')}</h2><div class="law shut ${bad ? 'stop' : 'warn'}">${stops.length ? `<ul class="shutl">${stops.slice(0, 5).map(shutRow).join('')}</ul>` : ''}${snow?.lv === 'stop' ? `<p>❄️ ${esc(snow.text)}</p>` : ''}${ch ? '' : `<p>${t('shutChFail')}</p>`}</div>
+    openDialog(`<h2>${t(stops.length ? 'shutTitleStop' : bad ? 'shutTitleSnow' : 'shutGateMiss')}</h2><div class="law shut ${bad ? 'stop' : 'warn'}">${stops.length ? `<ul class="shutl">${stops.slice(0, 5).map(shutRow).join('')}</ul>` : ''}${snow?.lv === 'stop' ? `<p>❄️ ${esc(snow.text)}</p>` : ''}${ch ? '' : `<p>${t(waysMissing ? 'shutWayFail' : 'shutChFail')}</p>`}</div>
       <button class="btn wide" id="shutNo">${t('lawBack')}</button><button class="btn alt wide" id="shutGo">${t(bad ? 'lawGo' : 'shutGateGo')}</button>`);
     $('shutNo').onclick = () => { closeDialog(); done(false); }; $('shutGo').onclick = () => { closeDialog(); done(true); };
   });
@@ -268,7 +272,7 @@ async function detourGo(r) {
   const rt = { id: 'plan', plan: 'walk', kind: 'w', area, name: t('shutWayName', { p: title(base) }), place: r.place || { name: title(base), c: r.ll[0] }, ll: n.ll, alts: n.alts, extra: [], loop: r.loop, osm: null, ask: r.ask || null, via: r.via || '', pois: [], brk: r.brk || false, pause: r.pause || null, startOff: 0, miss: null, around: names || t('shutPart'), more: 0 };
   finishPlan(rt); rt.gain = gainOf(rt.alts); rt.top = Math.max(...rt.alts); analyse(rt); rt.grade = Math.max(rt.grade, Math.min(4, n.sac));
   if (shutOn(rt, start).some((s) => s.lv === 'stop' && l.some((q) => q.id === s.id))) return none(); // führt immer noch durch die Sperre
-  const h0 = expectedH(r); rt.planH = expectedH({ ...rt, planH: 0 }) + (rt.brk ? 0.75 : 0); rt.walkH = rt.planH; rt.more = rt.planH - h0; rt.orig = r.orig || (r.plan ? null : { name: r.name, ref: r.ref, from: r.from, to: r.to });
+  const h0 = expectedH(r); rt.planH = expectedH({ ...rt, planH: 0 }) + (rt.brk ? 0.75 : 0); rt.walkH = rt.planH; rt.more = rt.planH - h0; rt.hardWay = rt.more > Math.max(1.5, h0 * 0.5) || rt.grade > Math.max(levelOf(), r.grade) || rt.gain > r.gain + 500; rt.orig = r.orig || (r.plan ? null : { name: r.name, ref: r.ref, from: r.from, to: r.to });
   focus = { name: rt.place.name, c: rt.place.c }; savePlan(rt); showPlan(rt);
 }
 const detourNote = (r) => (r.around ? `<p class="okbox">↪ ${t('shutWayNote', { p: esc(r.around), m: (r.more < 0 ? '−' : '+') + fmtDur(Math.abs(r.more) * 3600000) })}</p>` : '');

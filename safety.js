@@ -111,6 +111,11 @@ function lawAdvice(l, r) {
 }
 const onFoot = (a = area) => a === 'trail' || a === 'wandern' || a === 'schneeschuh'; // andere Ausweichziele als Pisten
 function lawText(l, r) {
+  const adv = lawAdvice(l, r), s = lawBase(l, r); if (!r || adv === 'none' || adv === 'stop' || onPiste(r) || (r.kind !== 's' && r.kind !== 'n')) return s;
+  if (r.terr === undefined) return l.lv >= LAW_WARN ? s + ' ' + t('terrUnk') : s;
+  return r.terr >= LAW_STEEP && r.terr > r.steep ? s + ' ' + t('lawTerr', { s: r.terr }) : s;
+}
+function lawBase(l, r) {
   const adv = lawAdvice(l, r), foot = onFoot() ? 'Foot' : '';
   if (adv === 'none') return t('lawNoneText');
   if (onPiste(r) && adv === 'warn') return t('lawPiste');
@@ -147,6 +152,13 @@ async function terrainOf(r) { // höchste Klasse, die auf mindestens 100 m der S
   if ([...T.values()].some((v) => !v)) return undefined;
   for (const [x, y] of px) { const s = T.get((x >> 8) + '/' + (y >> 8))[(y & 255) * 256 + (x & 255)]; for (const k of [30, 35, 40, 45]) if (s >= k) n[k]++; }
   return (r.terr = [45, 40, 35, 30].find((k) => n[k] >= 2) || 0);
+}
+/* Ab Stufe 3 entscheidet das Gelände ringsum, ob abgeraten wird. Solange die Karte dafür fehlt, sagt die App das und zeigt kein Grün. */
+const terrOpen = (r) => (r?.kind === 's' || r?.kind === 'n') && r.terr === undefined && !onPiste(r) && !!lawRegions && lawAt(r.ll).lv >= LAW_WARN;
+async function terrList(list) {
+  if (lawKind() !== 'full') return; await loadLaw();
+  const L = list.filter(terrOpen); if (!L.length) return;
+  await Promise.all(L.map(terrainOf)); drawLawSlots();
 }
 /* Bei Stufe 3 oder höher steht an der Tour selbst, dass abgeraten wird */
 const lawStopped = (r) => lawKind(area, r) === 'full' && !!lawRegions && lawAdvice(lawAt(r.ll), r) === 'stop';
@@ -322,11 +334,16 @@ async function openHazardLink() {
   for (let i = 0; i < 1200 && !$('dlg').hidden; i++) await new Promise((r) => setTimeout(r, 500)); // erst die Begrüßung zu Ende
   openHazard(h);
 }
-function hazardStep(pos) {
-  const on = (rec.hzOn ||= {}), near = []; let fresh = false; // je Meldung einmal, wieder scharf ab 250 m Abstand (Rückweg)
+const HZ_ACC = 60; // ungenauer sagt eine Messung nichts mehr über 120 m Abstand
+function hazardStep(pos, acc = 0, v = 0) { // pos: gemessener Ort, v: m/s
+  const on = (rec.hzOn ||= {}), near = [], rough = acc > 35, before = rec.hzHit || {}; let fresh = false; rec.hzHit = {}; // je Meldung einmal, wieder scharf ab 250 m Abstand (Rückweg)
+  rec.hzTr = rough ? [] : [...(rec.hzTr || []), pos].slice(-6); const from = rec.hzTr.length === 6 && v > 8 ? rec.hzTr[0] : null; // Richtung über die letzten 5 Messungen
   for (const h of hazards()) {
-    const d = hav(pos, h.c); if (d > 250) delete on[h.at];
-    if (d >= 120 || hzOld(h)) continue;
+    const d = hav(pos, h.c); if (d > 250 + (rough ? acc : 0)) delete on[h.at];
+    let lim = 120; // auf schneller Abfahrt 15 Sekunden vorher warnen, wenn der Kurs auf unter 50 m heranführt
+    if (from) { const a = hav(from, h.c), b = hav(from, pos), al = b ? (a * a + b * b - d * d) / (2 * b) : 0; if (al > b && a * a - al * al < 2500) lim = Math.max(120, Math.min(220, v * 15)); }
+    if (d >= lim || hzOld(h)) continue;
+    if (rough) { rec.hzHit[h.at] = 1; if (!before[h.at]) continue; } // ungenau: erst beim zweiten Mal hintereinander
     near.push([d, h]); if (!on[h.at]) { on[h.at] = 1; fresh = true; }
   }
   if (fresh) alarm('hz', near.sort((a, b) => a[0] - b[0]).map(([d, h]) => `${t('hazardNear', { k: t('hz_' + h.k), d: fmtDist(d) })} (${fmtDate(h.at)})`).join(' · '));
@@ -352,11 +369,13 @@ function renderSafe() {
   $('pSafe').querySelectorAll('[data-hz]').forEach((b) => (b.onclick = () => openHazard(hz[+b.dataset.hz])));
   $('sHz').onclick = reportHazard;
   $('sPos').onclick = () => {
+    const q = rec && !rec.sim ? rec.pts.at(-1) : null, out = (s) => { const el = $('posOut'); if (el) { el.hidden = false; el.innerHTML = s; } };
+    const last = q ? `<b>${q.c[1].toFixed(5)}, ${q.c[0].toFixed(5)}</b><br>${t('posLast', { t: clockTime(q.t), m: fmtN(Math.max(0, Math.round((Date.now() - q.t) / 60000))) })}` : ''; if (q) out(last); // sofort da, auch wenn gleich kein GPS mehr kommt
     if (!('geolocation' in navigator)) return toast(t('noGeo'));
     toast(t('locating'), 15000);
     navigator.geolocation.getCurrentPosition(async (p) => {
       hideToast(); const c = [p.coords.longitude, p.coords.latitude], a = await Promise.race([elevAt(...c), new Promise((ok) => setTimeout(ok, 1500))]), h = Number.isFinite(a) ? a : p.coords.altitude; if (!$('posOut')) return;
-      $('posOut').hidden = false; $('posOut').innerHTML = `<b>${c[1].toFixed(5)}, ${c[0].toFixed(5)}</b><br>± ${fmtN(p.coords.accuracy)} m${Number.isFinite(h) ? ` · ${fmtN(h)} m` : ''} · ${clockTime(p.timestamp)}`;
+      const now = `<b>${c[1].toFixed(5)}, ${c[0].toFixed(5)}</b><br>± ${fmtN(p.coords.accuracy)} m${Number.isFinite(h) ? ` · ${fmtN(h)} m` : ''} · ${clockTime(p.timestamp)}`; out(!q || p.coords.accuracy <= 100 ? now : last + '<br><br>' + now); // eine grobe Ortung ersetzt den genauen Punkt nicht
     }, (e) => toast(t(e.code === 1 ? 'geoDenied' : 'geoFail')), { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
   };
   if ($('lawWatch')) $('lawWatch').onclick = () => lawWatch(here);

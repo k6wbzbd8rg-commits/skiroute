@@ -283,6 +283,9 @@ async function makeMatch(q) {
   await Promise.race([loadLaw(), new Promise((ok) => setTimeout(ok, 4000))]);
   list = list.slice(0, 60); await Promise.race([Promise.all(list.map((x) => terrainOf(x.r))), new Promise((ok) => setTimeout(ok, 6000))]);
   const rank = { info: 0, warn: 1, none: 2 }; for (const x of list) x.adv = lawAdvice(lawAt(x.r.ll), x.r);
+  const open = list.filter((x) => terrOpen(x.r) || (q.level === 1 && !onPiste(x.r) && x.r.terr === undefined)); // Steilheit nicht geladen
+  list = list.filter((x) => !open.includes(x)); if (!list.length) return { none: 'planTerrNone' };
+  if (q.level === 1) { list = list.filter((x) => onPiste(x.r) || steepOf(x.r) < LAW_STEEP); if (!list.length) return { none: 'planSteepNone' }; } // Einsteiger nicht unter steile Hänge schicken
   list = list.filter((x) => x.adv !== 'stop').sort((a, b) => rank[a.adv] - rank[b.adv]);
   if (!list.length) return { none: 'planLawNone' };
   const n = Math.min(8, list.length), x = list[(q.seed - 1) % n];
@@ -378,7 +381,9 @@ async function recheck(r) {
 function renderPlan() {
   const r = selected, ski = r.plan === 'ski', match = r.plan === 'match', body = $('sheetBody'), S = r.stat, stat = (v, k, c = '') => `<div class="stat"><b class="${c}">${v}</b><span>${t(k)}</span></div>`;
   const mix = ski ? S.m.map((m, g) => (m > 50 ? { g, m } : null)).filter(Boolean) : [], warn = [], month = tripStart().getMonth(), first = [];
-  if (ski) { if (S.over > 100 && !r.other) first.push(t('planOver', { d: fmtDist(S.over) })); if (r.ask?.prefs?.includes('hut') && !r.brk) warn.push(t('planHutShort')); if (r.short) warn.push(t('planShort')); if (r.free) warn.push(t('planFree')); }
+  if (ski) { if (S.over > 100 && !r.other) first.push(t('planOver', { d: fmtDist(S.over) })); if (r.ask?.prefs?.includes('hut') && !r.brk) warn.push(t('planHutShort')); if (r.short) warn.push(t('planShort')); if (r.free) warn.push(t('planFree'));
+    if (r.ll.some(([x, y]) => x > 7.58 && x < 7.77 && y > 45.8 && y < (x < 7.7 ? 45.942 : 45.93))) first.push(t('planItaly')); // Zermatt: über die Grenze nach Cervinia
+    const now = new Date(), end = new Date(+now + r.planH * 3600000); if (now.getHours() >= 8 && now.getHours() < 16 && (end.getHours() >= 16 || end.getDate() !== now.getDate())) first.push(t('planLate', { t: clockTime(+end) })); }
   else if (match) warn.push(t('planAval'));
   else { if (r.startOff > 300) first.push(t('planStartOff', { d: fmtDist(r.startOff) })); if (r.rep >= 0.3 && !thereBack(r)) warn.push(t('planRep', { p: Math.round(r.rep * 100) })); if (r.unk > 0.5 && (r.ask?.level || 1) < 3) warn.push(t('planUnkWay', { p: Math.round(r.unk * 100) })); if (r.short) warn.push(t('planShortWalk')); if (r.miss) warn.push(t('planMiss_' + r.miss)); if (month < 4 || month > 9) warn.push(t('planWinter')); warn.push(t('planTrail')); }
   body.innerHTML = `<div class="stack">
@@ -388,7 +393,7 @@ function renderPlan() {
     : stat(fmtDur((match ? r.fullH : r.planH) * 3600000), match && !r.loop ? (r.area === 'skitour' ? 'timeAllSki' : 'timeAllFoot') : 'timeForYou') + stat(fmtDist(r.len), 'length') + stat(fmtN(r.gain) + ' m', 'ascent', 'upc') + stat(fmtN(r.top) + ' m', 'highest') + `<div class="stat"><b id="steepV">${steepText(r)}</b><span>${t('steepest')}</span></div>` + stat(t(thereBack(r) ? 'timeAllFoot' : r.loop ? 'loop' : 'oneWay'), 'type')}</div>
     ${mix.length ? `<div><div class="mix">${mix.map((x) => `<i style="flex:${x.m};background:${PISTE_COL[x.g]}"></i>`).join('')}</div><p class="hint">${mix.map((x) => `${t('planPiste' + x.g)} ${fmtDist(x.m)}`).join(' · ')}</p></div>` : ''}
     ${first.map((w) => `<p class="warn">${w}</p>`).join('')}
-    ${detourNote(r)}
+    ${detourNote(r)}${r.hardWay ? `<p class="warn bad">${t('detourHard')}</p>` : ''}
     ${shutForRoute(r)}
     ${ski && !offPiste(r) ? '' : lawForRoute(r)}
     ${ski ? openHtml(r) : ''}

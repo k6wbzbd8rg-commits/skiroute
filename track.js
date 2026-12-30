@@ -154,8 +154,15 @@ const Track = (() => {
     pts.forEach((p, i) => { while (k < P.length && i > P[k].j) k++; if (k < P.length && i > P[k].i) { at = p; return; } if (!at) { at = p; return; } const d = dist(at.c, p.c); if (d >= min || i === pts.length - 1) { m += d; at = p; } });
     return m;
   }
-  function climb(pts) { // Höhenmeter auf und ab, ab 4 m
-    let up = 0, down = 0, ref = null; for (const { a } of pts) { if (a === null) continue; if (ref === null) ref = a; if (a - ref >= 4) { up += a - ref; ref = a; } else if (ref - a >= 4) { down += ref - a; ref = a; } }
+  function climb(pts, pauses = [], w = 15000) { // Höhenmeter auf und ab, ab 4 m, Höhe über ±w gemittelt, ohne Pausen
+    const P = pts.filter((p, i) => p.a !== null && !pauses.some((s) => i > s.i && i <= s.j));
+    let up = 0, down = 0, ref = null, i = 0, j = 0, sum = 0;
+    for (const p of P) {
+      while (j < P.length && P[j].t <= p.t + w) sum += P[j++].a;
+      while (P[i].t < p.t - w) sum -= P[i++].a;
+      const a = sum / (j - i); if (ref === null) ref = a;
+      if (a - ref >= 4) { up += a - ref; ref = a; } else if (ref - a >= 4) { down += ref - a; ref = a; }
+    }
     return { up, down };
   }
 
@@ -208,7 +215,7 @@ const Track = (() => {
     const segs = [...legs, ...rest, ...gaps.map((g) => ({ k: 'gap', ...g, ms: g.t1 - g.t0 }))].sort((a, b) => a.t0 - b.t0);
     const sum = (k) => segs.reduce((n, s) => n + (s.k === k ? s.ms : 0), 0);
     const tail = rest.at(-1);
-    return { pts, dist: length(pts, pauses, opt.slow ? 10 : 6), ...climb(pts), segs, sp, vmax, peak, still, pauseMs: sum('pause'), runMs: sum('run'), liftMs: sum('lift'), now: tail && tail.j === pts.length - 1 ? tail : null };
+    return { pts, dist: length(pts, pauses, opt.slow ? 10 : 6), ...climb(pts, pauses, opt.slow ? 15000 : 5000), segs, sp, vmax, peak, still, pauseMs: sum('pause'), runMs: sum('run'), liftMs: sum('lift'), now: tail && tail.j === pts.length - 1 ? tail : null };
   }
   /* Vergessen zu stoppen: Endet die Aufnahme mit einer Fahrt in Auto, Bus oder Zug?
      Fahrt heißt: 3 Minuten lang schnell und dabei fast eben, das schafft keine Abfahrt und keine Gondel. Kommt danach noch Auf oder Ab, war es nur der Skibus.
