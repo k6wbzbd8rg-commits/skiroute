@@ -297,6 +297,7 @@ async function initMap() {
     if (rec) { setSel(rec.route); drawTrack(); }
   });
   map.on('dragstart', () => { follow = false; });
+  let luftT = null; map.on('moveend', () => { clearTimeout(luftT); luftT = setTimeout(luftHint, 800); });
   map.on('moveend', (e) => { if (focus && e.originalEvent && !rec && !map.getBounds().contains(focus.c)) focus = null; // weggeschoben: die Liste gilt wieder für den Kartenausschnitt
     store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); reviveBase(); });
   map.on('click', (e) => { if (replay) replay.tap(e.lngLat.toArray()); });
@@ -313,9 +314,8 @@ function addLayers() {
   const below = firstSymbol();
   map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: 'Terrain: Mapzen/AWS' });
   map.addSource('dem2', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: 'Terrain: Mapzen/AWS' });
-  map.addSource('sat', { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 18, attribution: 'Satellit © Esri, Maxar, Earthstar Geographics' });
   map.addSource('slope', { type: 'raster', tiles: ['pack://s/{z}/{x}/{y}'], tileSize: 256, minzoom: 10, maxzoom: 11, bounds: [4.95, 43.45, 17.05, 48.55] });
-  map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } }, below);
+  addLuft(map, below);
   map.addLayer({ id: 'hill', type: 'hillshade', source: 'dem2', paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#3b3b4f', 'hillshade-highlight-color': '#ffffff' } }, below);
   map.addLayer({ id: 'slope', type: 'raster', source: 'slope', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.55 } }, below);
   map.addSource('lifts', { type: 'geojson', data: fc([]) });
@@ -357,7 +357,8 @@ const lineF = (ll, props = {}) => ({ type: 'Feature', properties: props, geometr
 function applyLayers() {
   if (!mapReady) return;
   const sat = layerState.base === 'sat';
-  map.setLayoutProperty('sat', 'visibility', sat ? 'visible' : 'none');
+  for (const id of luftLayers) map.setLayoutProperty(id, 'visibility', sat ? 'visible' : 'none');
+  luftHint();
   map.setLayoutProperty('slope', 'visibility', layerState.slope ? 'visible' : 'none');
   map.setLayoutProperty('hill', 'visibility', layerState.hill && !sat ? 'visible' : 'none');
   store.set(appKey('layers'), layerState);

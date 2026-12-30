@@ -5,9 +5,9 @@ Zwei Apps für die Alpen aus einer Codebasis:
 - **SkiRoute** (`/`): Ski & Snowboard
 - **GipfelRoute** (`/touren/`, Arbeitsname): Skitour, Wandern, Trailrunning, Schneeschuh, später Klettern & Hochtour
 
-Beide laufen als Web-App im Handy-Browser, mit echtem Standort, Karte, Satellit und 3D-Gelände.
+Beide laufen als Web-App im Handy-Browser, mit echtem Standort, Karte, Luftbild und 3D-Gelände.
 
-Daten: © OpenStreetMap-Mitwirkende (ODbL). Karte: OpenFreeMap. Gelände: Mapzen/AWS Terrain Tiles. Satellit: Esri.
+Daten: © OpenStreetMap-Mitwirkende (ODbL). Karte: OpenFreeMap. Gelände: Mapzen/AWS Terrain Tiles. Luftbilder: swisstopo, Autonome Provinz Bozen (CC BY 4.0), basemap.at (CC BY 4.0).
 
 ## Zwei Apps
 
@@ -26,6 +26,10 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 ## Ortssuche
 
 Orte kommen aus `data/orte-1.json` (Overture Maps, OpenStreetMap, ODbL; gebaut mit `tools/orte/bauen.py`), Hütten, Gipfel und Touren aus `data/places.json`. Beim Tippen geht nichts ins Internet. Nur der Knopf „Im Internet suchen“ fragt Nominatim, weil dessen [Regeln](https://operations.osmfoundation.org/policies/nominatim/) Vorschläge beim Tippen verbieten. Sie verlangen auch, dass sich die Abfrage ohne App-Update abschalten lässt: `"ortssuche": false` in `dienste.json`.
+
+## Luftbilder
+
+`luft.js` legt amtliche Luftbilder übereinander: Schweiz und Umgebung (swisstopo), Südtirol, Österreich. Für die südlichen französischen Alpen, das übrige Italien östlich von etwa 11,6° und Slowenien gibt es keine, dort bleibt die Karte sichtbar und die App sagt es. Die frühere Quelle (Esri World Imagery ohne Schlüssel) war für eine veröffentlichte App nicht klar erlaubt.
 
 ## Impressum und Datenschutz
 

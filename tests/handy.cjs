@@ -2,9 +2,11 @@
    Aufnahme über den Hintergrunddienst, Teilen, Ansagen, Sicherung und Wiederherstellung, Ortssuche. Der Rest braucht ein echtes Handy, siehe handy/README.md. */
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium, devices } = require('playwright');
-const ROOT = path.join(__dirname, '..'), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const ROOT = path.resolve(process.env.WWW || path.join(__dirname, '..')), // WWW=handy/www prüft die gebaute App
+  TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const server = http.createServer((q, s) => {
   const f = path.join(ROOT, decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+  if (f.endsWith('capacitor.js')) return s.end(); // hier nachgebaut
   if (!f.startsWith(ROOT) || !fs.existsSync(f)) { s.writeHead(404); return s.end(); }
   s.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
 });

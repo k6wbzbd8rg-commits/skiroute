@@ -67,7 +67,7 @@ const I18N = {
   safetyShort: ['Vor jeder Tour Wetter und Lawinenlage prüfen', 'Check weather and avalanche report before every tour', 'Vérifie météo et bulletin d’avalanche avant chaque sortie', 'Controlla meteo e bollettino valanghe prima di ogni uscita', 'Pred vsako turo preveri vreme in plazovni bilten', 'Consulta el tiempo y el boletín de aludes antes de cada salida', 'Controleer voor elke tocht weer en lawinebericht', 'Przed każdą trasą sprawdź pogodę i komunikat lawinowy'],
 
   lMap: ['Karte', 'Map', 'Carte', 'Mappa', 'Zemljevid', 'Mapa', 'Kaart', 'Mapa'],
-  lSat: ['Satellit', 'Satellite', 'Satellite', 'Satellite', 'Satelit', 'Satélite', 'Satelliet', 'Satelita'],
+  lSat: ['Luftbild', 'Aerial photo', 'Photo aérienne', 'Foto aerea', 'Letalski posnetek', 'Foto aérea', 'Luchtfoto', 'Zdjęcie lotnicze'],
   lSlope: ['Hangneigung', 'Slope angle', 'Pente', 'Pendenza', 'Naklon', 'Pendiente', 'Hellingshoek', 'Nachylenie'],
   lHill: ['Relief-Schatten', 'Hill shading', 'Ombrage du relief', 'Ombreggiatura', 'Senčenje reliefa', 'Sombreado', 'Reliëfschaduw', 'Cieniowanie'],
   slopeZoom: ['ab Zoom 10', 'from zoom 10', 'dès zoom 10', 'da zoom 10', 'od povečave 10', 'desde zoom 10', 'vanaf zoom 10', 'od powiększenia 10'],

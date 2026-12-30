@@ -22,4 +22,4 @@ Node 24 oder neuer, für Android dazu JDK 21 und Android SDK, für iPhone ein Ma
 
 ## Auf dem echten Handy prüfen
 
-`node tests/handy.cjs` prüft die Anbindung mit nachgebauten Handy-Funktionen. Auf einem echten Gerät bleibt zu testen: Aufnahme über eine Stunde mit gesperrtem Bildschirm, Akkuverbrauch, Ansagen mit Kopfhörern, GPX teilen, Start im Flugmodus.
+`node tests/handy.cjs` prüft die Anbindung mit nachgebauten Handy-Funktionen, mit `WWW=handy/www` davor die gebaute App. Auf einem echten Gerät bleibt zu testen: Aufnahme über eine Stunde mit gesperrtem Bildschirm, Akkuverbrauch, Ansagen mit Kopfhörern, GPX teilen, Start im Flugmodus.

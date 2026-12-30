@@ -36,7 +36,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 [hidden]{display:none!important}
 #map{position:fixed;inset:0;bottom:calc(var(--barH) + var(--safeB))}
-.maplibregl-ctrl-attrib{font-size:10px}
+.maplibregl-ctrl-attrib{font-size:10px;max-width:calc(100vw - 86px)}
 .maplibregl-ctrl-bottom-left{bottom:auto;top:calc(var(--safeT) + 108px)}
 
 /* Oben */
