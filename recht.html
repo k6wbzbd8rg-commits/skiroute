@@ -15,32 +15,54 @@ a{color:var(--acc)}h1{font-size:1.5rem;margin-top:2.2rem}h2{font-size:1.15rem;ma
 nav{display:flex;flex-wrap:wrap;gap:4px 18px}nav a{padding:10px 0}
 table{border-collapse:collapse;width:100%}td,th{border-top:1px solid var(--line);padding:8px 10px 8px 0;text-align:left;vertical-align:top}
 .wide{overflow-x:auto}hr{border:0;border-top:1px solid var(--line);margin:3rem 0}
-.fehlt{background:#fde68a;color:#111;padding:0 4px}
+.mit{display:none}.konto .mit{display:revert}.konto .ohne{display:none}
+.adr{white-space:pre-line}.fehlt{background:#fde68a;color:#111;padding:0 4px}
 </style>
 </head>
 <body><main>
-<!-- Alles mit class="fehlt" muss vor der Veröffentlichung ersetzt werden, tests/recht.cjs meldet es. Neue fremde Dienste gehören in beide Tabellen. -->
+<!-- Die Angaben im Impressum kommen aus config.js (betreiber), tests/recht.cjs meldet, wenn sie fehlen. class="mit" gilt nur mit eingeschalteten Konten, class="ohne" nur ohne. Neue fremde Dienste gehören in beide Tabellen. -->
 <nav><a href="./">← Zur App</a><a href="#impressum">Impressum</a><a href="#datenschutz">Datenschutz</a><a href="#privacy" lang="en">English</a></nav>
 
 <h1 id="impressum">Impressum</h1>
 <p>Angaben nach § 5 DDG, für SkiRoute und GipfelRoute</p>
-<p><span class="fehlt">Vor- und Nachname</span><br><span class="fehlt">Straße und Hausnummer</span><br><span class="fehlt">PLZ, Ort, Land</span></p>
-<p>E-Mail: <span class="fehlt">E-Mail-Adresse</span></p>
+<p class="adr"><span class="fehlt">Name und Anschrift</span></p>
+<p>E-Mail: <span class="mail"><span class="fehlt">E-Mail-Adresse</span></span></p>
 <h2>Bergsport und Haftung</h2>
 <p>Die Apps helfen bei der Planung. Sie ersetzen weder den amtlichen Lawinenbericht noch die Hinweise vor Ort, eine passende Ausrüstung oder die eigene Einschätzung. Routen, Zeiten, Sperren und Pistenmeldungen können falsch oder veraltet sein. Was Schilder, Pistendienst und Behörden sagen, gilt immer zuerst.</p>
 <h2>Quellen</h2>
 <p>Karten- und Wegdaten: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL), Orte über Overture Maps. Kartenbild: <a href="https://openfreemap.org/">OpenFreeMap</a>, © OpenMapTiles. Gelände: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles</a>. Pistenstatus: <a href="https://liftradar.eu/">LiftRadar</a> (CC BY 4.0). Lawinenstufen: europäische Lawinenwarndienste über <a href="https://avalanche.report/">avalanche.report</a>. Schnee: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Schweizer Skitouren und Wegsperren: © swisstopo, SAC, ASTRA, SchweizMobil. Luftbilder: © swisstopo, © Autonome Provinz Bozen (<a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>), Datenquelle: <a href="https://basemap.at/">basemap.at</a> (CC BY 4.0).</p>
 
 <h1 id="datenschutz">Datenschutzerklärung</h1>
-<p>Stand: 30. Dezember 2026</p>
+<p>Stand: 31. Dezember 2026</p>
 <h2>Kurz gesagt</h2>
-<p>Es gibt kein Konto, keine Werbung und keine Auswertung deines Verhaltens. Touren, Profil und Standort bleiben auf deinem Handy. Damit Karte und aktuelle Meldungen erscheinen, ruft die App Daten bei anderen Diensten ab. Diese sehen dabei wie bei jedem Aufruf im Internet deine IP-Adresse.</p>
+<p><span class="ohne">Es gibt kein Konto, keine Werbung und keine Auswertung deines Verhaltens. Touren, Profil und Standort bleiben auf deinem Handy.</span><span class="mit">Ein Konto ist freiwillig. Es gibt keine Werbung und keine Auswertung deines Verhaltens. Ohne Konto bleiben Touren, Profil und Standort auf deinem Handy.</span> Damit Karte und aktuelle Meldungen erscheinen, ruft die App Daten bei anderen Diensten ab. Diese sehen dabei wie bei jedem Aufruf im Internet deine IP-Adresse.</p>
 <h2>Verantwortlich</h2>
 <p>Verantwortlich ist die im <a href="#impressum">Impressum</a> genannte Person. Dorthin kannst du dich mit allen Fragen zum Datenschutz wenden.</p>
 <h2>Was auf deinem Gerät gespeichert wird</h2>
 <p>Name im Profil (freiwillig), Können, Sprache, aufgezeichnete Touren mit Standort und Uhrzeit, vorgemerkte Touren mit Datum, selbst geladene Routen (GPX), letzte Position für den Notruf, gemeldete Gefahrenstellen, Freunde aus geteilten Links und zuletzt geladene Karten- und Statusdaten. Das liegt nur im Speicher der App oder des Browsers und ist nötig, damit die gewünschten Funktionen arbeiten (§ 25 Abs. 2 Nr. 2 TDDDG). Löschen kannst du es im Profil unter „Alle Daten löschen“, einzelne Touren im Logbuch. Sicherst du dein Handy bei Apple oder Google, kann diese Sicherung auch die Daten der App enthalten.</p>
 <h2>Standort</h2>
-<p>Den Standort nutzt die App nur, wenn du es erlaubst: für „Mein Standort“, die Aufnahme, die Navigation und die Position im Notfall. In der installierten Handy-App läuft eine Aufnahme auch bei gesperrtem Bildschirm weiter, bis du sie beendest. Solange zeigt das Handy das an. Die Aufzeichnung wird nicht an uns gesendet. Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Du kannst sie jederzeit in den Einstellungen des Handys zurücknehmen.</p>
+<p>Den Standort nutzt die App nur, wenn du es erlaubst: für „Mein Standort“, die Aufnahme, die Navigation und die Position im Notfall. In der installierten Handy-App läuft eine Aufnahme auch bei gesperrtem Bildschirm weiter, bis du sie beendest. Solange zeigt das Handy das an. <span class="ohne">Die Aufzeichnung wird nicht an uns gesendet.</span><span class="mit">Die Aufzeichnung wird nur an uns gesendet, wenn du ein Konto hast (siehe „Mit Konto“).</span> Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Du kannst sie jederzeit in den Einstellungen des Handys zurücknehmen.</p>
+<div class="mit">
+<h2>Mit Konto</h2>
+<p>Wenn du dich anmeldest, speichern wir online:</p>
+<ul>
+<li>deine E-Mail-Adresse und die Zeitpunkte deiner Anmeldungen,</li>
+<li>deine Touren mit aufgezeichnetem Weg, Uhrzeiten, Höhe und Tempo, auch die, die vor der Anmeldung schon auf dem Gerät lagen,</li>
+<li>dein Profil (Name, Können, Tempo), deine gemeldeten Gefahrenstellen und die Freunde, die du in der App hinzugefügt hast.</li>
+</ul>
+<p>Wir brauchen das, um deine Touren zu sichern und dir auf anderen Geräten zu zeigen. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Nutzung des Kontos). Andere Nutzer sehen davon nur, was du selbst teilst (siehe nächster Abschnitt). Wir verkaufen nichts und zeigen keine Werbung.</p>
+<p>Die Daten bleiben gespeichert, bis du dein Konto löschst. Das geht jederzeit in der App unter Profil, „Konto löschen“. Sicherungskopien beim Anbieter können noch kurze Zeit bestehen.</p>
+
+<h2>Freunde und Wettbewerbe</h2>
+<p>Das ist freiwillig und erst aktiv, wenn du es einschaltest.</p>
+<ul>
+<li><b>Freunde</b> sehen deinen Namen, deine Skitage und deine Höhenmeter der Saison.</li>
+<li><b>Wettbewerbe:</b> Trittst du einem Wettbewerb bei, sehen alle mit einem Konto den Namen, den du dafür wählst, deine Höhenmeter und die Zahl deiner Skitage in diesem Skigebiet. Dafür speichern wir deine Höhenmeter je Skitag. Einzelne Tage, Wege, Uhrzeiten und Tempo zeigen wir niemandem. Mitmachen darfst du ab 16 Jahren.</li>
+<li><b>Live-Standort:</b> Schaltest du ihn ein, speichern wir deinen letzten Standort und zeigen ihn den Freunden, die du auswählst, wenn sie ihren auch mit dir teilen und höchstens 15 km entfernt sind. Ältere Punkte überschreiben wir, einen Weg speichern wir dabei nicht. Nach 5 Minuten ohne neuen Punkt sieht dich niemand mehr. Es endet nach der gewählten Zeit, spätestens nach 8 Stunden, und du kannst es jederzeit beenden, dann löschen wir den Punkt.</li>
+<li>Wir speichern außerdem Anfragen, Grüße, Blockierungen und Meldungen. Meldungen sehen wir uns an und können Namen verbergen oder Leute ausschließen.</li>
+</ul>
+<p>Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO), für Blockierungen und Meldungen unser Interesse an einem fairen Umgang (lit. f). Du kannst die Einwilligung jederzeit mit „Teilen beenden“ im Logbuch widerrufen, dann löschen wir deine Summen, Teilnahmen und Freundschaften.</p>
+</div>
 <h2>Abrufe bei anderen Diensten</h2>
 <p>Rechtsgrundlage ist die Bereitstellung der App, die du nutzen willst (Art. 6 Abs. 1 lit. b DSGVO), und unser Interesse an aktuellen Karten und Warnungen (Art. 6 Abs. 1 lit. f DSGVO). Jeder Dienst erhält deine IP-Adresse und technische Angaben zum Browser.</p>
 <div class="wide"><table>
@@ -54,22 +76,30 @@ table{border-collapse:collapse;width:100%}td,th{border-top:1px solid var(--line)
 <tr><td>avalanche.report (static.avalanche.report)</td><td>Lawinenstufen</td><td>nichts Weiteres</td></tr>
 <tr><td>Open-Meteo (open-meteo.com, Schweiz)</td><td>Schneehöhe an Wanderungen, Wettervorhersage für Skitouren am gewählten Tag</td><td>gerundete Punkte der Route, der vorgeschlagenen Gegenden und die Mitte des Kartenausschnitts (auf etwa 10 km gerundet). Zeigt die Karte deine Gegend, ist das ungefähr dein Aufenthaltsort</td></tr>
 <tr><td>Bundesgeoportal der Schweiz (geo.admin.ch)</td><td>Wegsperren in der Schweiz</td><td>Umkreis der Route</td></tr>
+<tr class="mit"><td>Supabase (Supabase, Inc.) <a href="https://supabase.com/privacy">Datenschutz</a></td><td>speichert Konten, Touren und Geteiltes in unserem Auftrag, nur mit Konto</td><td>die unter „Mit Konto“ und „Freunde und Wettbewerbe“ genannten Daten</td></tr>
+<tr class="mit"><td>Brevo (Sendinblue SAS, Frankreich) <a href="https://www.brevo.com/legal/privacypolicy/">Datenschutz</a></td><td>verschickt den Anmeldecode, nur mit Konto</td><td>deine E-Mail-Adresse</td></tr>
 </table></div>
 <p>Für die USA stützen sich GitHub und Amazon auf den Angemessenheitsbeschluss zum EU-US Data Privacy Framework, für Großbritannien und die Schweiz gibt es eigene Angemessenheitsbeschlüsse. Wie lange die Dienste ihre Protokolle aufbewahren, legen sie selbst fest.</p>
 <h2>Teilen</h2>
 <p>Teilst du eine Route, eine Gefahrenstelle, deine Position oder eine Einladung, steht alles im Link selbst. Es wird erst übertragen, wenn du ihn verschickst, und nur an die Menschen und den Nachrichtendienst, die du auswählst.</p>
 <h2>Deine Rechte</h2>
-<p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit und Widerspruch (Art. 15 bis 21 DSGVO) und kannst dich bei einer Datenschutzbehörde beschweren, zum Beispiel an deinem Wohnort. Weil die Daten auf deinem Gerät liegen, können wir sie weder einsehen noch für dich löschen.</p>
+<p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit und Widerspruch (Art. 15 bis 21 DSGVO) und kannst dich bei einer Datenschutzbehörde beschweren, zum Beispiel an deinem Wohnort. <span class="ohne">Weil die Daten auf deinem Gerät liegen, können wir sie weder einsehen noch für dich löschen.</span><span class="mit">Was nur auf deinem Gerät liegt, können wir weder einsehen noch für dich löschen. Für Daten in deinem Konto schreib an die Adresse im Impressum.</span></p>
 
 <hr>
 <section lang="en">
 <h1 id="privacy">Privacy policy (English)</h1>
-<p>As of 30 December 2026. The German version is authoritative. Contact: see <a href="#impressum">Impressum</a>.</p>
-<p><b>In short:</b> no account, no ads, no tracking. Your tours, profile and location stay on your phone. To show maps and current reports, the app fetches data from other services, which see your IP address as with any internet request.</p>
+<p>As of 31 December 2026. The German version is authoritative. Contact: see <a href="#impressum">Impressum</a>.</p>
+<p><b>In short:</b> <span class="ohne">no account, no ads, no tracking. Your tours, profile and location stay on your phone.</span><span class="mit">an account is optional, no ads, no tracking. Without an account, your tours, profile and location stay on your phone.</span> To show maps and current reports, the app fetches data from other services, which see your IP address as with any internet request.</p>
 <h2>Stored on your device</h2>
 <p>Profile name (optional), level, language, recorded tours with location and time, your last position for emergencies, planned tours with their date, routes you load yourself (GPX), hazard reports, friends from shared links, and recently loaded map and status data. You can delete everything in the profile and single tours in the logbook. If you back up your phone with Apple or Google, that backup may include the app’s data.</p>
 <h2>Location</h2>
-<p>Used only with your permission (Art. 6(1)(a) GDPR), for “my location”, recording, navigation and your position in an emergency. In the installed phone app, a recording continues while the screen is locked until you stop it, and the phone shows this. Recordings are not sent to us. You can withdraw permission in your phone settings at any time.</p>
+<p>Used only with your permission (Art. 6(1)(a) GDPR), for “my location”, recording, navigation and your position in an emergency. In the installed phone app, a recording continues while the screen is locked until you stop it, and the phone shows this. <span class="ohne">Recordings are not sent to us.</span><span class="mit">Recordings are only sent to us if you have an account.</span> You can withdraw permission in your phone settings at any time.</p>
+<div class="mit">
+<h2>With an account</h2>
+<p>If you sign in, we store online: your email address and sign-in times, your tours with track, times, altitude and speed (including those already on the device), your profile, your hazard reports and the friends you added. We need this to back up your tours and show them on your other devices (Art. 6(1)(b) GDPR). It stays stored until you delete your account in the app under Profile, “Delete account”. Backups at the provider may exist for a short time after that.</p>
+<h2>Friends and competitions</h2>
+<p>Voluntary and off until you turn it on (Art. 6(1)(a) GDPR). Friends see your name, ski days and vertical metres of the season. If you join a competition, everyone with an account sees the name you choose, your vertical metres and number of ski days in that resort; we store your vertical metres per ski day for this. You must be at least 16. If you turn on live location, we store your latest position and show it to the friends you select, if they also share with you and are at most 15 km away. We store no track. It ends after the time you choose, after 8 hours at the latest. We also store requests, greetings, blocks and reports (Art. 6(1)(f) GDPR). “Stop sharing” in the logbook withdraws your consent and deletes your totals, entries and friendships.</p>
+</div>
 <h2>Requests to other services</h2>
 <p>Legal basis: providing the app you want to use and our interest in current maps and warnings (Art. 6(1)(b) and (f) GDPR).</p>
 <div class="wide"><table>
@@ -83,8 +113,18 @@ table{border-collapse:collapse;width:100%}td,th{border-top:1px solid var(--line)
 <tr><td>avalanche.report (static.avalanche.report)</td><td>avalanche danger levels</td><td>nothing else</td></tr>
 <tr><td>Open-Meteo (open-meteo.com, Switzerland)</td><td>snow depth on hikes, weather forecast for ski tours on the chosen day</td><td>rounded points of the route, of suggested areas, and the centre of the visible map (rounded to about 10 km). If the map shows your surroundings, this is roughly where you are</td></tr>
 <tr><td>Swiss federal geoportal (geo.admin.ch)</td><td>trail closures in Switzerland</td><td>area around the route</td></tr>
+<tr class="mit"><td>Supabase (Supabase, Inc.) <a href="https://supabase.com/privacy">privacy</a></td><td>stores accounts, tours and shared data on our behalf, only with an account</td><td>the data listed under “With an account” and “Friends and competitions”</td></tr>
+<tr class="mit"><td>Brevo (Sendinblue SAS, France) <a href="https://www.brevo.com/legal/privacypolicy/">privacy</a></td><td>sends the sign-in code, only with an account</td><td>your email address</td></tr>
 </table></div>
 <h2>Sharing and your rights</h2>
-<p>A shared route, hazard, position or invitation is contained in the link itself and is only transmitted when you send it. You have the rights in Art. 15 to 21 GDPR and may complain to a data protection authority. Because the data is on your device, we can neither see it nor delete it for you.</p>
+<p>A shared route, hazard, position or invitation is contained in the link itself and is only transmitted when you send it. You have the rights in Art. 15 to 21 GDPR and may complain to a data protection authority. <span class="ohne">Because the data is on your device, we can neither see it nor delete it for you.</span><span class="mit">We can neither see nor delete what is only on your device. For data in your account, write to the address above.</span></p>
 </section>
-</main></body></html>
+</main>
+<script src="config.js"></script>
+<script>
+const b = CONFIG.betreiber, q = (k) => document.querySelector(k);
+if (b.name.trim() && b.anschrift.trim()) q('.adr').textContent = b.name + '\n' + b.anschrift;
+if (b.email.trim()) { const a = document.createElement('a'); a.href = 'mailto:' + b.email; a.textContent = b.email; q('.mail').replaceChildren(a); }
+if (CLOUD_ON) document.body.classList.add('konto');
+</script>
+</body></html>

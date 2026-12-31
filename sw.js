@@ -1,7 +1,7 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
-const V = 'sr-v34'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
+const V = 'sr-v35'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
-const CORE = ['./', 'index.html', 'touren/', 'touren/index.html', 'touren/icon.svg', 'recht.html', 'style.css', 'theme.js', 'apps.js', 'native.js', 'luft.js', 'app.js', 'planner.js', 'status.js', 'open.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'outlook.js', 'gorges.js', 'closures.js', 'gpx.js', 'track.js', 'voice.js', 'replay.js', 'tours.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
+const CORE = ['./', 'index.html', 'touren/', 'touren/index.html', 'touren/icon.svg', 'recht.html', 'style.css', 'theme.js', 'apps.js', 'native.js', 'luft.js', 'app.js', 'planner.js', 'status.js', 'open.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'outlook.js', 'gorges.js', 'closures.js', 'gpx.js', 'track.js', 'voice.js', 'replay.js', 'tours.js', 'config.js', 'account.js', 'social.js', 'live.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
 const CORE_URLS = new Set(CORE.map((u) => new URL(u, self.registration.scope).href));
 const WAIT = 3000;             // so lange darf das Netz brauchen, danach startet die gespeicherte Fassung
 const fromCache = new Set();   // Seiten, die gespeichert gestartet sind: alle ihre Dateien kommen aus derselben Fassung

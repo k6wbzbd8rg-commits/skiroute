@@ -1,5 +1,5 @@
 /* Prüft Impressum und Datenschutz (recht.html): node tests/recht.cjs [--fertig]
-   Jeder fremde Dienst, den die App abruft, muss in beiden Sprachen genannt sein. Mit --fertig sind offene Platzhalter ein Fehler, sonst nur ein Hinweis. */
+   Jeder fremde Dienst, den die App abruft, muss in beiden Sprachen genannt sein. Mit --fertig sind fehlende Angaben in config.js ein Fehler, sonst nur ein Hinweis. */
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..'), read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 let bad = 0;
@@ -14,11 +14,11 @@ const LINKS = /^(www\.|xn--brenschtzklamm|schweizmobil\.ch$|open-meteo\.com$|geo
 const scripts = [...read('index.html').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]).filter((f) => !/maplibre/.test(f));
 const hosts = new Set(scripts.flatMap((f) => [...read(f).matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]+)/g)].map((m) => m[1])).filter((h) => !LINKS.test(h)));
 check('Dienste im Code gefunden', hosts.size > 5, [...hosts].join());
-for (const h of hosts) check(`${h} steht in der Datenschutzerklärung`, !!NAMED[h] && de.includes(NAMED[h]) && en.includes(NAMED[h]));
-const rows = (s) => (s.match(/<tr><td>/g) || []).length;
+for (const h of hosts) { const n = /\.supabase\.co$/.test(h) ? 'Supabase' : NAMED[h]; check(`${h} steht in der Datenschutzerklärung`, !!n && de.includes(n) && en.includes(n)); }
+const rows = (s) => (s.match(/<tr[^>]*><td>/g) || []).length;
 check('Beide Sprachen nennen gleich viele Dienste', rows(de) === rows(en), `${rows(de)}/${rows(en)}`);
 const ids = new Set([...page.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
 check('Sprungmarken stimmen', [...page.matchAll(/href="#([^"]+)"/g)].every((m) => ids.has(m[1])));
-const open = [...page.matchAll(/class="fehlt">([^<]*)</g)].map((m) => m[1]);
-if (process.argv.includes('--fertig')) check('Keine Platzhalter mehr', !open.length, open.join(', ')); else if (open.length) console.log(`Hinweis: Vor der Veröffentlichung noch eintragen: ${open.join(', ')}`);
+const cfg = read('config.js'), open = ['name', 'anschrift', 'email'].filter((k) => new RegExp(k + ": ''").test(cfg));
+if (process.argv.includes('--fertig')) check('Impressum ausgefüllt', !open.length, open.join(', ')); else if (open.length) console.log(`Hinweis: Vor der Veröffentlichung noch eintragen: ${open.join(', ')}`);
 console.log(bad ? `${bad} Fehler` : 'Alles in Ordnung'); process.exit(bad ? 1 : 0);
