@@ -45,6 +45,11 @@ const tour = (id, name, area = 'ski') => ({ id, name, area, date: 1766000000000 
   const h = await b.evaluate(() => [isOldHome('a.github.io', 'https://a.github.io/x/'), isOldHome('a.github.io', 'https://x.workers.dev/'), isOldHome('x.workers.dev', 'https://x.workers.dev/'), isOldHome('127.0.0.1', 'https://x.workers.dev/')]);
   check('Umzugshinweis nur an der alten Adresse', JSON.stringify(h) === '[false,true,false,false]', String(h));
   await b.evaluate(() => movedNotice()); check('Umzugshinweis führt zum Laden', (await b.getAttribute('#movGo', 'href')).endsWith('/touren/#laden')); await shot(b, 'umzug');
+  const old = 'https://k6wbzbd8rg-commits.github.io/skiroute/', o = await phone(); // alte Adresse nachgestellt
+  await o.context().route(old + '**', (r) => { const f = path.join(ROOT, new URL(r.request().url()).pathname.replace('/skiroute/', '/').replace(/\/$/, '/index.html')); return fs.existsSync(f) ? r.fulfill({ path: f, contentType: TYPES[path.extname(f)] || 'application/octet-stream' }) : r.fulfill({ status: 404 }); });
+  await o.goto(old); await put(o, { 'sr.profile': prof }); await o.reload(); await o.waitForSelector('#movGo'); await shot(o, 'alte-adresse');
+  check('Alte Adresse zeigt beim Start den Umzugshinweis', !(await o.getAttribute('#movGo', 'href')).includes('github.io'), await o.getAttribute('#movGo', 'href'));
+  check('Links von der alten Adresse zeigen auf die neue', await o.evaluate(() => shareBase() === PUBLIC_ROOT));
   check('Alle Texte in acht Sprachen', await b.evaluate(() => Object.entries(I18N).filter(([k]) => /^(bak|mov)/.test(k)).every(([, v]) => v.length === 8 && v.every(Boolean))));
   check('Keine Fehler in den Skripten', !errors.length, errors.join(' | '));
   await browser.close(); server.close(); process.exit(bad ? 1 : 0);
