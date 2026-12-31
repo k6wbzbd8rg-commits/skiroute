@@ -1224,10 +1224,11 @@ function renderProfile() {
     <div class="card stack"><h3>${t('founderTitle')}</h3><p>${profile.founder ? t('founderYou', { n: profile.founder }) : t('founderText', { n: FOUNDER_MAX })}</p>${profile.founder ? '' : `<button class="btn" id="pFounder">${t('founderJoin')}</button>`}<p class="hint">${t('founderNote')}</p></div>
     <label class="f">${t('language')}<select id="pLang">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select></label>
     <div class="card stack"><h3>${t('locationTitle')}</h3><p class="mut">${t(profile.geo === 'granted' ? 'geoOn' : profile.geo === 'denied' ? 'geoOffHelp' : 'geoAsk')}</p><button class="btn alt" id="pGeo">${t('useLocation')}</button></div>
+    ${backupCard()}
     ${otherCard()}
     <p class="hint">${t('privacy')}</p>
     <button class="btn alt" id="pReset">${t('resetData')}</button><p class="hint">${t('resetBoth')}</p></div>`;
-  $('oGo').onclick = () => goOther();
+  $('oGo').onclick = () => goOther(); bindBackup();
   $('pName').oninput = (e) => { profile.name = e.target.value.trim(); saveProfile(); renderAvatar(); };
   $('pProfile').querySelectorAll('.lvl').forEach((g) => (g.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; profile.levels[g.dataset.a] = +b.dataset.l; profile.progress[g.dataset.a] = 0; saveProfile(); renderProfile(); refreshRoutes(); }));
   $('pTheme').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setTheme(b.dataset.v); $('pTheme').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
@@ -1338,7 +1339,7 @@ initOpen();
 gridReady.then(() => refreshRoutes());
 if (dayOn() && marks().length) setTimeout(() => checkMarks().catch(console.error), 3000);
 
-if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); }
+if (!backupStart() && !openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); }
 addEventListener('hashchange', () => openLink(location.href));
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const first = !navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
