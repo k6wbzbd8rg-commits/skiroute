@@ -110,6 +110,7 @@ p{margin:0}
 .between{justify-content:space-between}
 .btn{border:0;border-radius:12px;min-height:46px;padding:10px 16px;background:var(--acc);color:#fff;font-weight:750;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn.alt{background:var(--panel2);color:var(--ink)}
+.card .btn.alt{border:1px solid color-mix(in srgb,var(--mut) 45%,transparent)}
 .btn.red{background:var(--red)}
 .btn.wide{width:100%}
 .btn:disabled{opacity:.45;cursor:default}
@@ -293,6 +294,14 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 }
 /* Startknopf bleibt sichtbar, auch wenn das Blatt nur halb offen ist */
 .gobar{position:sticky;bottom:-16px;z-index:2;background:var(--panel);padding:8px 0 16px;margin-bottom:-8px}
+.rank li>span:last-child{white-space:nowrap}
+.soask{background:var(--panel2)}
+.cheer{margin:0}
+div.ritem{cursor:default}
+.mk-friend{border:2px solid #fff;border-radius:12px;background:#7c3aed;color:#fff;font:700 13px/1.2 system-ui;padding:5px 9px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 2px 6px #0006;z-index:3}
+.mk-friend.old{background:#64748b}
+#bLive.on{background:#7c3aed;border-color:#7c3aed}
+#bLive{position:absolute;right:54px;top:0}
 
 /* Skitour nach Datum (outlook.js) */
 .days{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:thin}

@@ -3,7 +3,7 @@
    Welche Sportart zu welcher App gehört, steht im Feld „app“ in AREAS (app.js).
    Beide Apps liegen auf derselben Adresse und teilen sich deshalb Touren, Profil und Freunde. */
 const APPS = {
-  ski: { id: 'ski', name: 'SkiRoute', path: '', em: '🎿', icon: 'icon-192.png', ranks: ['days', 'down', 'up'], layers: {} },
+  ski: { id: 'ski', name: 'SkiRoute', path: '', em: '🎿', icon: 'icon-192.png', ranks: ['days', 'down'], layers: {} },
   tour: { id: 'tour', name: 'GipfelRoute', path: 'touren/', em: '🏔️', icon: 'touren/icon-192.png', ranks: ['up', 'days'], layers: { slope: true } }, // Hangneigung ist auf Tour von Anfang an sichtbar
 };
 const APP = APPS[document.documentElement.dataset.app] || APPS.ski;

@@ -56,9 +56,21 @@ Fahren zwei Gruppen mit unterschiedlichem Können, sucht `planGroups` für jede 
 
 - **Geplante Route:** die fertige Route, nicht nur die Angaben aus dem Fragebogen. Skirunden stehen als Folge von Lift- und Pistenabschnitten darin (`encodeSki` und `restoreSki` in `planner.js`), Wanderungen als Linie. Fällt eine Piste aus den Daten heraus, sagt die App, dass die Route nicht geladen werden kann.
 - **Vorhandene Tour:** Bereich, OpenStreetMap-Id und Startpunkt.
-- **Einladung:** Name und Saison-Summen, keine Orte. Der Stand von Freunden ändert sich nur mit einem neuen Link.
+- **Einladung:** Name und Saison-Summen, keine Orte. Der Stand von Freunden ändert sich nur mit einem neuen Link, außer beide haben ein Konto (nächster Abschnitt).
 
 Tempo zählt in der Rangliste absichtlich nicht, simulierte Touren auch nicht.
+
+## Freunde mit Konto und Wettbewerbe je Skigebiet
+
+`social.js` braucht ein eingeschaltetes Konto (`config.js`). Ohne Konto zeigt das Logbuch nur die eigenen Höhenmeter je Skigebiet.
+
+- **Freiwillig:** Erst mit „Teilen einschalten“ entsteht online eine Zeile. Hinaus gehen nur Summen. Die Tabellen sind gesperrt, gelesen wird nur über die Funktionen in `konto/datenbank.sql`.
+- **Freunde:** über den Einladungslink oder eine Anfrage aus einer Wettbewerbsliste. Der Stand aktualisiert sich bei jedem Abgleich.
+- **Wettbewerb:** Höhenmeter bergab je Skigebiet und Saison (ab September), nur für Leute ab 16, die beitreten, mit selbst gewähltem Namen. Höchstens 15.000 Höhenmeter am Tag zählen. Die Zahlen kommen vom Handy, wer unbedingt schummeln will, kann das also.
+- **Kein freier Chat:** Zwischen Leuten gibt es nur feste Grüße, damit niemand Nachrichten prüfen muss.
+- **Live-Standort** (`live.js`): anfangs aus. Freunde sehen sich auf der Karte nur gegenseitig: beide haben einander ausgewählt, beide teilen gerade, höchstens 15 km Abstand. Alle 15 Sekunden geht der letzte Punkt an den Server, gespeichert wird kein Weg. Es endet nach der gewählten Zeit (höchstens 8 Stunden). Läuft nur bei offener App, ein Browser ortet im Hintergrund nicht.
+- **Meldungen prüfen:** im Supabase-Dashboard in der Tabelle `reports`. `nick` ist der gemeldete Name, `whom` das Konto. Ab drei Meldungen wegen des Namens ist er für andere verborgen. Zeilen löschen zeigt ihn wieder, die Zeile des Kontos in `people` löschen nimmt die Person aus allen Listen.
+- **Skigebiete:** `data/gebiete-1.json`, gebaut mit `tools/gebiete/bauen.py` aus den Pisten und Liften in `data/c_*.json` und den Namen von LiftRadar (CC BY 4.0). Kleine Lifte ohne Eintrag zählen für keinen Wettbewerb. Die Kennungen stehen in der Datenbank, beim Neubauen also nicht ändern.
 
 ## Aufnahme
 
@@ -134,6 +146,10 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 - **Von Hand:** `tools/touren/von-hand.json`, bisher nur der Aufstieg unter der Gondel auf die Hohe Salve.
 - **Neu bauen:** `tools/touren/README.md`. Neue Daten brauchen einen neuen Namen (`t2_`), weil `/data/` auf dem Gerät gespeichert bleibt.
 
+## Konten
+
+`account.js` bietet Anmeldung per E-Mail-Code und sichert Touren, Profil und Meldungen online (Supabase). Ohne Anmeldung bleibt alles auf dem Gerät. Solange `config.js` nicht ausgefüllt ist, erscheint keine Anmeldung. Einrichtung: [konto/EINRICHTEN.md](konto/EINRICHTEN.md).
+
 ## Test
 
 `node tests/apps.cjs` prüft die Aufteilung in zwei Apps, Weiterleitung von Links und Übernahme bisheriger Daten.
@@ -157,3 +173,5 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 `node tests/vergleich.cjs` prüft Funde aus dem Vergleichstest: Höhenmeter, Kürzen, Notruf-Position, Gefahrenwarnung, Steilheit nicht geladen, Karte nach einem Funkloch.
 
 `node tests/smoke.cjs` prüft die wichtigsten Abläufe in Handygröße (braucht Playwright mit Chromium).
+
+`node tests/konto.cjs` prüft Anmeldung, Abgleich, Freunde und Wettbewerbe gegen eine echte Postgres-Datenbank, die Anmeldung von Supabase ist dabei nachgebaut.

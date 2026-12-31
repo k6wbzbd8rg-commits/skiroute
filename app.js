@@ -76,7 +76,7 @@ loadProfile();
 /* Die andere App hat das gemeinsame Profil geändert: neu laden, sonst überschreibt diese hier die Änderung */
 addEventListener('storage', (e) => { if (e.key === 'sr.profile' && e.newValue) loadProfile(); else if (e.key === null && !rec) location.reload(); }); // null: alles gelöscht
 addEventListener('pageshow', (e) => { if (e.persisted) loadProfile(); });
-const saveProfile = () => store.set('sr.profile', profile);
+const saveProfile = () => { store.set('sr.profile', profile); syncSoon(); };
 let area = [profile.apps?.[APP.id]?.area, profile.area].find(isMine) || areasOf(APP)[0][0];
 function setArea(k) {
   area = k; setApp({ area: k }); renderAreas();
@@ -430,7 +430,7 @@ function showTab(k) {
   $('sheet').hidden = !onMap; $('topbar').hidden = !onMap || k === 'rec'; $('mapctl').hidden = !onMap;
   if (k === 'map') { mode = 'map'; renderSheet(); }
   if (k === 'rec') { mode = 'rec'; follow = true; renderRec(); }
-  if (k === 'log') renderLog();
+  if (k === 'log') { renderLog(); peekSocial(); }
   if (k === 'safe') renderSafe();
   if (k === 'profile') renderProfile();
 }
@@ -1103,6 +1103,7 @@ async function finishRec(r) {
   const tours = readTours(); tours.unshift(tour);
   const saved = saveTours(tours);
   if (saved && !r.sim) clearDraft();
+  if (saved) syncSoon(500);
   const cutAt = r.sim || !saved ? -1 : Track.drive(r.pts, r.area !== 'ski'), cut = cutAt < 0 ? -1 : tour.pts.findLastIndex((p) => p[3] <= r.pts[cutAt].t);
   const done = () => { openDialog(`<h2>${t(saved ? 'tourSaved' : 'storageFull')}</h2>
     ${cut > 0 ? `<div class="card stack"><p>🚗 ${t('driveEnd', { c: fmtClock(tour.pts[cut][3]) })}</p><button class="btn wide" id="dDrive">${t('driveCut')}</button></div>` : ''}
@@ -1110,11 +1111,12 @@ async function finishRec(r) {
     ${msg ? `<div class="card">${msg}</div>` : ''}
     ${tourTimeline(tour)}
     ${r.sim ? `<p class="hint">${t('simSavedNote')}</p>` : ''}
-    ${saved ? '' : gpxBtn()}
+    ${saved ? savedHint() : gpxBtn()}
     <button class="btn alt wide" id="dMap">${t('tourOnMap')}</button>
     <button class="btn wide" id="dOk">${t('toLogbook')}</button>`);
   if (!saved) $('dGpx').onclick = () => saveGpx(tour.name, tour.pts); // nicht gespeichert: wenigstens als Datei sichern
   $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); if (mapReady) map.getSource('track').setData(fc([])); showTab('log'); };
+  bindSavedHint();
   $('dMap').onclick = () => openReplay(tour); bindFlow(tour);
   if (cut > 0) $('dDrive').onclick = () => { trimDialog(tour, 0, cut); $('dCancel').onclick = done; }; };
   done();
@@ -1187,6 +1189,7 @@ function renderLog() {
       <div class="stats"><div class="stat"><b>${tot.days.size}</b><span>${t('daysOut')}</span></div>${by.ski?.vert ? `<div class="stat"><b class="dnc">${fmtN(by.ski.vert)} m</b><span>${t('skiDown')}</span></div>` : `<div class="stat"><b class="upc">${fmtN(tot.up)} m</b><span>${t('ascent')}</span></div>`}<div class="stat"><b>${fmtDist(tot.dist)}</b><span>${t('distance')}</span></div></div>
       ${Object.entries(by).map(([a, s]) => `<div class="row between small"><span>${AREAS[a].em} ${t('area_' + a)} · ${s.n}×</span><span class="mut">${a === 'ski' ? '↓ ' + fmtN(s.vert) : '↑ ' + fmtN(s.up)} m · ${fmtDur(s.dur)}${a === 'ski' ? ' · ' + s.runs + ' ' + t('runs') + ' · ' + fmtN(s.vmax * 3.6) + ' ' + t('speedKmh') : ''}</span></div>`).join('') || `<p class="mut">${t('noToursYet')}</p>`}
     </div>
+    ${resortsCard()}
     ${friendsCard()}
     <div class="card stack"><h3>${t('yourLevel')}</h3>${levelCards()}</div>
     <h3>${t('tours')}</h3>
@@ -1194,7 +1197,7 @@ function renderLog() {
     ${away ? `<button class="btn alt wide" id="lOther">${OTHER.em} ${t('toursOther', { n: away })} ↗</button>` : ''}</div>`;
   if ($('lOther')) $('lOther').onclick = () => goOther();
   $('pLog').querySelectorAll('[data-gpx]').forEach((b) => (b.onclick = () => { const x = tours.find((y) => y.id === b.dataset.gpx); saveGpx(x.name, x.pts); }));
-  bindFriends();
+  bindFriends(); bindResorts();
   $('pLog').querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => openTour(tours.find((y) => y.id === b.dataset.t))));
 }
 function openTour(tour) {
@@ -1216,6 +1219,7 @@ const FOUNDER_MAX = 1000;
 function renderProfile() {
   $('pProfile').innerHTML = `<div class="inner">
     <h1>${t('tab_profile')}</h1>
+    ${accountCard()}
     <label class="f">${t('yourName')}<input type="text" id="pName" maxlength="40" value="${esc(profile.name)}"></label>
     <div class="card stack"><h3 id="thT">${t('theme')}</h3><div class="seg" id="pTheme" role="group" aria-labelledby="thT">${THEMES.map((k) => `<button data-v="${k}" aria-pressed="${themePick === k}">${t('theme_' + k)}</button>`).join('')}</div><p class="hint">${t('themeHint')}</p></div>
     <div class="card stack"><h3>${t('levelsTitle')}</h3><p class="hint">${t('levelsHint')}</p>
@@ -1225,9 +1229,10 @@ function renderProfile() {
     <label class="f">${t('language')}<select id="pLang">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select></label>
     <div class="card stack"><h3>${t('locationTitle')}</h3><p class="mut">${t(profile.geo === 'granted' ? 'geoOn' : profile.geo === 'denied' ? 'geoOffHelp' : 'geoAsk')}</p><button class="btn alt" id="pGeo">${t('useLocation')}</button></div>
     ${otherCard()}
-    <p class="hint">${t('privacy')}</p>
+    <p class="hint">${t(session() ? 'acPrivacy' : 'privacy')}</p>
     <button class="btn alt" id="pReset">${t('resetData')}</button><p class="hint">${t('resetBoth')}</p></div>`;
   $('oGo').onclick = () => goOther();
+  drawAccount();
   $('pName').oninput = (e) => { profile.name = e.target.value.trim(); saveProfile(); renderAvatar(); };
   $('pProfile').querySelectorAll('.lvl').forEach((g) => (g.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; profile.levels[g.dataset.a] = +b.dataset.l; profile.progress[g.dataset.a] = 0; saveProfile(); renderProfile(); refreshRoutes(); }));
   $('pTheme').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setTheme(b.dataset.v); $('pTheme').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
@@ -1260,8 +1265,9 @@ function onboarding(step = 0) {
     openDialog(`<h2>${t('welcome')}</h2><p class="mut">${t('welcome_' + APP.id)}</p>
       <div class="stack">${areasOf(APP, false).map(([k, a]) => `<button class="btn alt wide" data-a="${k}" style="justify-content:flex-start">${a.em} ${t('area_' + k)}${a.soon ? ' · ' + t('soon') : ''}</button>`).join('')}</div>
       <button class="btn alt wide" id="oOther" style="flex-direction:column;gap:2px"><span>${OTHER.em} ${t('openOther')} ↗</span><span class="small mut" style="font-weight:400">${otherSports()}</span></button>
-      <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>`);
+      <select id="oLang" aria-label="${t('language')}">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select>${CLOUD_ON ? `<button class="btn alt wide" id="oAcc">${t('acHave')}</button>` : ''}`);
     $('oOther').onclick = () => goOther();
+    if ($('oAcc')) $('oAcc').onclick = () => loginDialog(() => { if (!isOnboarded()) onboarding(0); });
     $('oLang').onchange = (e) => { setLang(e.target.value); onboarding(0); };
     $('dlgBody').querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { setArea(b.dataset.a); onboarding(AREAS[area].soon ? 2 : 1); }));
   } else if (step === 1) {
@@ -1312,7 +1318,7 @@ addEventListener('popstate', (e) => {
   if (rec) { armBack(); return toast(t('backRec'), 6000); }
   toast(t('backAgain'));
 });
-const DLG_NO = '#pX,#dClose,#dCancel,#lawBack,#shutNo,#shutOk,#lnkOk,#frNo,#frNameX';
+const DLG_NO = '#pX,#dClose,#dCancel,#lawBack,#shutNo,#shutOk,#lnkOk,#frNo,#frNameX,#acX';
 addEventListener('keydown', (e) => { // Escape tippt auf „Abbrechen“, damit wartende Fragen eine Antwort bekommen
   if (e.key !== 'Escape') return; if (!$('layerMenu').hidden) return $('bLayers').click();
   if (!$('dlg').hidden) $('dlgBody').querySelector(DLG_NO)?.click();
@@ -1340,6 +1346,7 @@ if (dayOn() && marks().length) setTimeout(() => checkMarks().catch(console.error
 
 if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); }
 addEventListener('hashchange', () => openLink(location.href));
+startAccount();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const first = !navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
   if (first) navigator.serviceWorker.addEventListener('controllerchange', () => placesReady.then(() => { // beim ersten Besuch kamen die Daten vor dem Speicher: noch einmal holen, damit es auch ohne Netz geht
