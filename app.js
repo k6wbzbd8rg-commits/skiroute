@@ -560,6 +560,7 @@ function renderDetail() {
     </div>
     ${r.noAlt ? `<p class="warn">${t('noAlt')}</p>` : r.circuit ? `<p class="hint">${t('circuitNote')}</p>` : ''}
     ${r.kind === 's' || r.kind === 'n' ? `<p class="hint">${t('steepNote')}</p>` : ''}
+    ${r.file ? gpxNotes(r) : ''}
     ${hutNote(r)}
     ${openForRoute(r)}
     ${lawForRoute(r)}
@@ -569,16 +570,16 @@ function renderDetail() {
     ${extraNote(r)}
     <canvas class="prof" id="prof"></canvas><div id="profInfo" class="small mut"></div>
     <div class="row${lawStopped(r) ? '' : ' gobar'}"><button class="btn" id="dNav" style="flex:1">${t('startNav')}</button><button class="btn alt" id="d3d">3D</button></div>
-    ${shareBtn(r)}
+    ${r.file ? '' : shareBtn(r)}
     ${Math.abs(exp - base) > 0.05 ? `<p class="hint">${t('paceNote', { a: fmtDur(base * 3600000), b: fmtDur(exp * 3600000) })}</p>` : ''}
     ${r.desc ? `<p class="small mut">${esc(r.desc)}</p>` : ''}
-    ${gpxBtn()}
-    <p class="hint">${t('safetyShort')} · ${sourceLink(r)}</p></div>`;
+    ${r.file ? gpxDelBtn() : gpxBtn()}
+    <p class="hint">${t('safetyShort')} · ${r.file ? t('gpxFrom') : sourceLink(r)}</p></div>`;
   bindShare(r); bindTourInfo(body);
   $('dClose').onclick = () => { selected = null; setSel(null); renderSheet(); };
   $('dNav').onclick = () => startNav(r);
   $('d3d').onclick = () => { if (!terrainOn) setTerrain(true); fitRoute(r, { pitch: 65, bearing: -20, maxZoom: 13.5, duration: 1600 }); };
-  bindGpx(r);
+  if (r.file) bindGpxFile(r); else bindGpx(r);
   requestAnimationFrame(() => profileChart($('prof'), $('profInfo'), r));
 }
 const steepCol = (d) => (d < 10 ? '#7fb77e' : d < 20 ? '#e8c547' : d < 30 ? '#f08a24' : '#d7263d');

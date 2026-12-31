@@ -76,6 +76,8 @@ Tempo zählt in der Rangliste absichtlich nicht, simulierte Touren auch nicht.
 
 Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet das Handy die Seite, bietet die App beim nächsten Öffnen an, weiterzumachen oder zu speichern. Routen und eigene Touren lassen sich als GPX-Datei speichern, zum Beispiel für die Uhr.
 
+`gpx.js` lädt eigene Routen aus einer GPX-Datei („Eigene Route laden“ auf der Karte). Die Datei bleibt auf dem Gerät (`sr.gpx`, `sr.tour.gpx`, höchstens 10 Routen). Lawinenlage, Hangneigung und Wegsperren gelten dafür wie für jede andere Tour. Bei großen Lücken zwischen den Punkten nennt die App keine Schwierigkeit. `node tests/gpx.cjs` prüft das.
+
 `track.js` rechnet aus den Punkten Abfahrten, Lifte und Pausen (ohne Oberfläche, auch in Node ladbar):
 
 - **Pause:** mindestens 5 Minuten am selben Ort, auch wenn das GPS dort ausfällt. Sie zählt weder zur Abfahrtszeit noch zum Durchschnittstempo. Steht der Lift unterwegs, bleibt das Liftzeit. Kürzeres Stehen am Anfang oder Ende einer Abfahrt zählt nicht zur Fahrzeit.
