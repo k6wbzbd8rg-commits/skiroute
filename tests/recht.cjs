@@ -7,7 +7,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
 const page = read('recht.html'), [de, en] = page.split('<section lang="en">');
 
 /* Name im Text je Adresse. Wer einen neuen Dienst einbaut, trägt ihn hier und in beiden Tabellen ein. */
-const NAMED = { 'k6wbzbd8rg-commits.github.io': 'GitHub Pages', 'tiles.openfreemap.org': 'tiles.openfreemap.org', 's3.amazonaws.com': 's3.amazonaws.com', 'nominatim.openstreetmap.org': 'Nominatim',
+const NAMED = { [new URL(/PUBLIC_ROOT = '([^']+)'/.exec(read('apps.js'))[1]).host]: 'Cloudflare', 'tiles.openfreemap.org': 'tiles.openfreemap.org', 's3.amazonaws.com': 's3.amazonaws.com', 'nominatim.openstreetmap.org': 'Nominatim',
   'liftradar.eu': 'liftradar.eu', 'static.avalanche.report': 'static.avalanche.report', 'api.open-meteo.com': 'open-meteo.com', 'api3.geo.admin.ch': 'geo.admin.ch', 'wmts.geo.admin.ch': 'geo.admin.ch',
   'geoservices.buergernetz.bz.it': 'geoservices.buergernetz.bz.it', 'mapsneu.wien.gv.at': 'mapsneu.wien.gv.at' };
 const LINKS = /^(www\.|xn--brenschtzklamm|schweizmobil\.ch$|open-meteo\.com$|geoportal\.buergernetz\.bz\.it$|basemap\.at$)/; // nur Links zum Antippen, die App ruft dort nichts ab

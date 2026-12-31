@@ -994,7 +994,7 @@ function tourStats(x) {
   const ski = x.area === 'ski', st = (b, k, c = '') => `<div class="stat"><b class="${c}">${unit(b)}</b><span>${t(k)}</span></div>`;
   const segs = x.segs || [], runs = segs.filter((s) => s.k === 'run'), S = legSums(segs), alts = x.pts.map((p) => p[2]).filter((a) => a !== null);
   const pause = st(fmtDur(x.pauseMs || 0), 'planPause'), up = st('↑ ' + fmtN(x.up) + ' m', 'ascent', 'upc'), dn = ski && x.runVert ? st('↓ ' + fmtN(x.runVert) + ' m', 'skiDown', 'dnc') : st('↓ ' + fmtN(x.down) + ' m', 'descent', 'dnc'), high = alts.length ? st(fmtN(alts.reduce((a, b) => Math.max(a, b))) + ' m', 'highest') : '';
-  const first = ski ? st(fmtSpeed(x.vmax), 'topSpeed') + st(x.runs, 'runs') + st(fmtDur(x.dur), 'duration') + st(S.run, 'avgRun') + dn + pause
+  const first = ski ? (x.vmax || !x.sim ? st(fmtSpeed(x.vmax), 'topSpeed') : '') + st(x.runs, 'runs') + st(fmtDur(x.dur), 'duration') + st(S.run, 'avgRun') + dn + pause
     : st(fmtDur(x.dur), 'duration') + st(fmtDist(x.dist), 'distance') + up + pause;
   const more = ski ? st(S.lift, 'avgLift') + st(x.lifts, 'lifts') + st(fmtDur(x.liftMs || 0), 'timeLifts') + st(fmtDur(x.runMs || 0), 'timeRuns') + st(fmtDist(runs.reduce((m, s) => m + s.m, 0)), 'runKm') + st(fmtDist(x.dist), 'distance')
       + up + high + (runs.length ? st(fmtDist(runs.reduce((m, s) => Math.max(m, s.m), 0)), 'longestRun') + st(fmtMin(runs.reduce((m, s) => m + s.ms, 0) / runs.length), 'avgRunTime') : '')
@@ -1010,7 +1010,7 @@ function tourTimeline(x) {
     const ride = s.k !== 'pause' && s.k !== 'gap', tag = ride ? 'button' : 'div';
     const name = s.k === 'run' ? `${t('oneRun')} ${++n}` : s.k === 'pause' ? t(s.queue ? 'pauseLift' : 'planPause') : s.k === 'gap' ? t('noGps') : legName(s);
     const sub = [fmtClock(s.t0), s.k === 'run' ? `↓ ${fmtN(s.hm)} m` : s.hm ? `↑ ${fmtN(s.hm)} m` : ''].filter(Boolean).join(' · ');
-    const v = ride && s.ms ? `Ø ${fmtSpeed(s.m / s.ms * 1000)}${s.k === 'run' ? ` · max ${fmtSpeed(s.vmax || 0)}` : ''}` : '';
+    const v = ride && s.ms ? `Ø ${fmtSpeed(s.m / s.ms * 1000)}${s.k === 'run' && s.vmax ? ` · max ${fmtSpeed(s.vmax)}` : ''}` : '';
     return `<${tag} class="seg-${s.k}" ${ride ? `data-leg="${s.t0}"` : ''}><i>${EM[s.k]}</i><span class="txt"><b>${name}</b>${s.n ? `<span>${esc(s.n.join(', '))}</span>` : ''}<span class="mut">${sub}</span>${v ? `<span class="mut">${v}</span>` : ''}</span><b class="ms">${fmtMin(s.ms)}${ride ? ' ›' : ''}</b></${tag}>`;
   }).join('')}</div>`;
 }
