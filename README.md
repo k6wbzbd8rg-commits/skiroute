@@ -106,6 +106,8 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 **Lifte:** Fahrten an bekannten Liften erkennt `track.js` von Station zu Station (`rides`), mit gleichmäßiger Höhe dazwischen. So zählen auch Talfahrten und Übungslifte richtig. Bleibt das GPS 25 Sekunden aus, meldet die App das groß und mit Ton.
 
+`sichern.js` speichert Touren, Freunde und Einstellungen beider Apps als Datei und lädt sie wieder (im Profil, oder mit `#laden` an der Adresse). Gespeichertes hängt an der Adresse: Weicht `PUBLIC_ROOT` von einer `github.io`-Adresse ab, zeigt die App dort den Umzugshinweis. `node tests/sichern.cjs` prüft das.
+
 ## Lawinenlage und Meldungen
 
 `safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-1.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr. Lawinenprobleme mit Höhe und Hangrichtung kommen je Warndienst aus `<Tag>-<Dienst>.json` am selben Ort, erst wenn eine Lawinenkarte zu sehen ist (meist 2 bis 4 KB, Schweiz 130 KB). Frankreich liefert dort keine Probleme. Sie erklären nur und ändern keine Warnung.

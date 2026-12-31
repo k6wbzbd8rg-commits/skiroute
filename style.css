@@ -320,3 +320,4 @@ div.ritem{cursor:default}
 .filebtn{position:relative;overflow:hidden;cursor:pointer}
 .filebtn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .filebtn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+a.btn{text-decoration:none}
