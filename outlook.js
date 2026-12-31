@@ -27,7 +27,8 @@ async function loadWx(points) { // mehrere Orte in einer Abfrage
     const L = need.map(([, p]) => p), job = (async () => {
       let res = null;
       try {
-        const x = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${L.map((p) => p.c[1].toFixed(2))}&longitude=${L.map((p) => p.c[0].toFixed(2))}&elevation=${L.map((p) => Math.round(p.a))}&hourly=${WX_VARS}&past_days=${OUT_BACK}&forecast_days=${OUT_DAYS + 2}&timezone=Europe%2FVienna`, { signal: AbortSignal.timeout(15000) });
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${L.map((p) => p.c[1].toFixed(2))}&longitude=${L.map((p) => p.c[0].toFixed(2))}&elevation=${L.map((p) => Math.round(p.a))}&hourly=${WX_VARS}&past_days=${OUT_BACK}&forecast_days=${OUT_DAYS + 2}&timezone=Europe%2FVienna`, get = () => fetch(url, { signal: AbortSignal.timeout(15000) });
+        const x = await get().catch(() => new Promise((ok) => setTimeout(ok, 800)).then(get)); // kurzer Aussetzer: einmal wiederholen
         const j = x.ok ? await x.json() : null; res = Array.isArray(j) ? j : j ? [j] : null;
       } catch (e) { console.warn('Vorhersage', e); }
       need.forEach(([k], i) => { const h = res?.length === need.length ? res[i]?.hourly : null, ok = Array.isArray(h?.time) && WX_VARS.every((v) => Array.isArray(h[v]) && h[v].length === h.time.length); WX.set(k, { at: Date.now(), d: ok ? h : WX.get(k)?.d || null }); });
