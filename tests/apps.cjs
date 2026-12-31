@@ -91,7 +91,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     const id = await page.evaluate(async () => { const r = [...ROUTES.values()].find((x) => x.kind === 's' && x.name); return { hash: '#s=' + packLink(['t', 'skitour', r.id, r.ll[0][0], r.ll[0][1]]), id: r.id }; });
     const p2 = await ctx.newPage(); await p2.goto(base + id.hash); await p2.waitForURL(tour); await p2.waitForFunction((x) => typeof selected !== 'undefined' && selected?.id === x, id.id, { timeout: 60000 });
     check('Alter Skitour-Link öffnet dieselbe Tour in GipfelRoute', true);
-    check('Neue Links zeigen auf die richtige App', await p2.evaluate(() => routeLink(selected).startsWith('https://k6wbzbd8rg-commits.github.io/skiroute/touren/#s=')) && await page.evaluate(() => linkUrl(['x']).startsWith('https://k6wbzbd8rg-commits.github.io/skiroute/#s=')));
+    check('Neue Links zeigen auf die richtige App', await p2.evaluate(() => routeLink(selected).startsWith('https://skiroute.skiroute.workers.dev/touren/#s=')) && await page.evaluate(() => linkUrl(['x']).startsWith('https://skiroute.skiroute.workers.dev/#s=')));
     const p3 = await ctx.newPage(); await p3.goto(base); await ready(p3);
     const walk = await p3.evaluate(() => { const r = [...ROUTES.values()].find((x) => x.kind === 'w' && x.ll.length > 20); const pack = (a) => '#s=' + packLink(['w', a, 'Test', ...r.ll[0], {}, '', 500, 2, 0]) + '.' + packNums(packLine(r.ll, r.alts)); return { trail: pack('trail'), wandern: pack('wandern') }; }).catch(() => null);
     if (walk) for (const [a, url] of [['trail', tour], ['wandern', tour]]) {

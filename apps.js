@@ -11,8 +11,8 @@ const OTHER = APP === APPS.ski ? APPS.tour : APPS.ski;
 
 const APP_ROOT = new URL('./', document.baseURI).href; // touren/index.html zeigt mit <base> auf denselben Ordner
 const appUrl = (a) => new URL(a.path, APP_ROOT).href;
-/* Adresse für Links zum Verschicken, beim Testen am Computer die öffentliche */
-const PUBLIC_ROOT = 'https://k6wbzbd8rg-commits.github.io/skiroute/';
-const shareBase = () => (location.protocol === 'https:' && !NATIVE ? appUrl(APP) : PUBLIC_ROOT + APP.path);
+/* Adresse für Links zum Verschicken, beim Testen am Computer und an der alten github.io-Adresse die öffentliche */
+const PUBLIC_ROOT = 'https://skiroute.skiroute.workers.dev/';
+const shareBase = () => (location.protocol === 'https:' && !NATIVE && !location.hostname.endsWith('.github.io') ? appUrl(APP) : PUBLIC_ROOT + APP.path);
 /* Was jede App für sich speichert (laufende Aufnahme, letzte Route, Kartenebenen). SkiRoute behält die bisherigen Namen. */
 const appKey = (k) => (APP === APPS.ski ? 'sr.' : 'sr.' + APP.id + '.') + k;
