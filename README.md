@@ -134,7 +134,15 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 - **Von Hand:** `tools/touren/von-hand.json`, bisher nur der Aufstieg unter der Gondel auf die Hohe Salve.
 - **Neu bauen:** `tools/touren/README.md`. Neue Daten brauchen einen neuen Namen (`t2_`), weil `/data/` auf dem Gerät gespeichert bleibt.
 
+## Online stellen
+
+Cloudflare Workers liefert beide Apps im Gratis-Tarif aus, eingestellt in `wrangler.jsonc`. Jede Änderung auf `main` baut Cloudflare selbst (`npx wrangler deploy`). `tools/bauen.mjs` legt dabei in `dist/` nur ab, was öffentlich sein darf. `tests`, `tools`, `handy`, `konto` und Markdown-Dateien bleiben draußen.
+
+Grenzen im Gratis-Tarif: 20.000 Dateien, 25 MiB je Datei, 3.000 Bauminuten im Monat. Das Skript bricht bei zu vielen oder zu großen Dateien ab.
+
 ## Test
+
+`node tests/cloudflare.cjs` prüft beide Apps so, wie Cloudflare sie ausliefert.
 
 `node tests/apps.cjs` prüft die Aufteilung in zwei Apps, Weiterleitung von Links und Übernahme bisheriger Daten.
 
