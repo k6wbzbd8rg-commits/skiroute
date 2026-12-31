@@ -167,7 +167,15 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 
 `account.js` bietet Anmeldung per E-Mail-Code und sichert Touren, Profil und Meldungen online (Supabase). Ohne Anmeldung bleibt alles auf dem Gerät. Solange `config.js` nicht ausgefüllt ist, erscheint keine Anmeldung. Einrichtung: [konto/EINRICHTEN.md](konto/EINRICHTEN.md).
 
+## Online stellen
+
+Cloudflare Workers liefert beide Apps im Gratis-Tarif aus, eingestellt in `wrangler.jsonc`. Jede Änderung auf `main` baut Cloudflare selbst (`npx wrangler deploy`). `tools/bauen.mjs` legt dabei in `dist/` nur ab, was öffentlich sein darf. `tests`, `tools`, `handy`, `konto` und Markdown-Dateien bleiben draußen.
+
+Grenzen im Gratis-Tarif: 20.000 Dateien, 25 MiB je Datei, 3.000 Bauminuten im Monat. Das Skript bricht bei zu vielen oder zu großen Dateien ab.
+
 ## Test
+
+`node tests/cloudflare.cjs` prüft beide Apps so, wie Cloudflare sie ausliefert.
 
 `node tests/apps.cjs` prüft die Aufteilung in zwei Apps, Weiterleitung von Links und Übernahme bisheriger Daten.
 

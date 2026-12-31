@@ -1,0 +1,10 @@
+{
+  // Cloudflare liefert beide Apps aus: SkiRoute unter /, GipfelRoute unter /touren/. Erklärung in der README unter „Online stellen“.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "skiroute",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "node tools/bauen.mjs" },
+  "assets": { "directory": "./dist" },
+  "workers_dev": true,
+  "preview_urls": false
+}
