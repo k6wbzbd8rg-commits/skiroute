@@ -1,11 +1,16 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
-const V = 'sr-v33'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
+const V = 'sr-v34'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
 const CORE = ['./', 'index.html', 'touren/', 'touren/index.html', 'touren/icon.svg', 'style.css', 'theme.js', 'apps.js', 'app.js', 'planner.js', 'status.js', 'open.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'outlook.js', 'gorges.js', 'closures.js', 'gpx.js', 'track.js', 'voice.js', 'replay.js', 'tours.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];
 const CORE_URLS = new Set(CORE.map((u) => new URL(u, self.registration.scope).href));
 const WAIT = 3000;             // so lange darf das Netz brauchen, danach startet die gespeicherte Fassung
 const fromCache = new Set();   // Seiten, die gespeichert gestartet sind: alle ihre Dateien kommen aus derselben Fassung
-self.addEventListener('install', (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(CORE.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
+/* Cloudflare leitet index.html auf den Ordner um. Eine umgeleitete Antwort darf der Browser nicht als Seite zeigen, deshalb neu verpacken. */
+async function keepCore(c, u) {
+  const r = await fetch(new Request(u, { cache: 'reload' })); if (!r.ok) throw new Error(`${u}: ${r.status}`);
+  return c.put(u, r.redirected ? new Response(await r.blob(), { headers: { 'Content-Type': r.headers.get('Content-Type') || '' } }) : r);
+}
+self.addEventListener('install', (e) => e.waitUntil(caches.open(V).then((c) => Promise.all(CORE.map((u) => keepCore(c, u)))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== DATA).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
