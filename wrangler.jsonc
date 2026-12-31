@@ -6,5 +6,6 @@
   "build": { "command": "node tools/bauen.mjs" },
   "assets": { "directory": "./dist" },
   "workers_dev": true,
-  "preview_urls": false
+  "preview_urls": false,
+  "previews": {} // muss da sein, sonst schlägt der Probebau für Pull Requests fehl (npx wrangler preview)
 }
