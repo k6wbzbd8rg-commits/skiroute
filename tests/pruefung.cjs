@@ -40,7 +40,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   }, own);
   const text = Buffer.from(link.url.split('#s=')[1].split('.')[0], 'base64url').toString();
   check('Geteilter Weg verrät den Standort nicht', !text.includes('12.1915') && !text.includes('Standort'));
-  const open = async (u) => { await page.evaluate((x) => { selected = null; hideToast(); openLink(x); }, u); await page.waitForTimeout(1500); return page.evaluate(() => ({ len: selected?.len, toast: $('toast').hidden ? '' : $('toast').textContent })); };
+  const open = async (u) => { await page.evaluate((x) => { selected = null; hideToast(); openLink(x); }, u); await page.waitForFunction(() => selected || !$('toast').hidden, null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(300); return page.evaluate(() => ({ len: selected?.len, toast: $('toast').hidden ? '' : $('toast').textContent })); };
   const full = await open(link.url); check('Geteilter Weg kommt vollständig an', Math.abs(full.len - link.len) < 20, `${link.len} → ${full.len} m`);
   let cut = 0; for (const p of [0.5, 0.6, 0.7, 0.8, 0.9, 0.97]) { const r = await open(link.url.slice(0, Math.round(link.url.length * p))); if (r.len || !r.toast) cut++; }
   check('Abgeschnittene Links werden erkannt', cut === 0, cut || '');
