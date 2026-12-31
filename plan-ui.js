@@ -43,7 +43,7 @@ function planTeaser() {
   if (AREAS[area].soon) return '';
   const last = lastPlan();
   return `<button class="planbtn" id="planOpen"><span class="em">✨</span><span><b>${t('planBtn')}</b><span>${t(area === 'ski' ? 'planBtnSki' : 'planBtnWalk')}</span></span></button>
-    ${last && last.area === area ? `<button class="btn alt wide" id="planLast">${t('planLast')}: ${esc(last.name)}</button>` : ''}`;
+    ${last && last.area === area ? `<button class="btn alt wide" id="planLast">${t('planLast')}: ${esc(last.name)}</button>` : ''}${marksHtml()}`;
 }
 function bindTeaser() {
   if ($('planOpen')) $('planOpen').onclick = () => planDialog();
@@ -81,12 +81,12 @@ function drawPlanDialog() {
     <div class="q"><b>${t('planLevel')}</b><div class="chips" id="pLvl">${[1, 2, 3, 4].map((l) => chip('l', l, q.level === l, t('level' + l))).join('')}</div>${!ski ? '' : `${q.two ? '' : `<span class="hint">${t('planLevelHint')}</span>`}<div class="chips"><button id="pTwo" aria-pressed="${q.two}">👨‍👩‍👧 ${t('famBtn')}</button></div>`}</div>
     ${ski && q.two ? `<div class="q"><b>${t('famLevel2')}</b><div class="chips" id="pLvl2">${[1, 2, 3, 4].map((l) => chip('l', l, q.level2 === l, t('level' + l))).join('')}</div><span class="hint">${t('famHint')}</span></div>` : ''}
     <div class="q"><b>${t('planHours')}</b><div class="stepper"><button id="pLess" aria-label="${t('planLess')}">−</button><output id="pH" aria-live="polite">${fmtDur(q.hours * 3600000)}</output><button id="pMore" aria-label="${t('planMore')}">+</button></div></div>
-    ${m === 'match' ? '' : `<div class="q"><b>${t('shutWhen')}</b><input type="datetime-local" id="pAt" value="${localIso(ski ? skiStart() : tripStart())}" aria-label="${t('shutWhen')}"><span class="hint">${t(ski ? 'startHint' : 'shutWhenHint')}</span></div>`}
+    ${m === 'match' ? `<div class="q"><b>${t('outWhen')}</b><div class="chips" id="pDay">${Array.from({ length: OUT_DAYS + 1 }, (_, i) => addDays(lawClock().today, i)).map((d) => chip('d', d, dayNow() === d, esc(fmtDay(d)))).join('')}</div></div>` : `<div class="q"><b>${t('shutWhen')}</b><input type="datetime-local" id="pAt" value="${localIso(ski ? skiStart() : tripStart())}" aria-label="${t('shutWhen')}"><span class="hint">${t(ski ? 'startHint' : 'shutWhenHint')}</span></div>`}
     ${m === 'match' ? '' : `<div class="q"><b>${t('planPref')}</b><span class="hint">${t('planMulti')}</span><div class="chips" id="pPref">${PLAN_PREFS[m].map((p) => chip('p', p, q.prefs.includes(p), PREF_EM[p] + ' ' + t((ski ? 'prefSki_' : 'pref_') + p))).join('')}${ski ? '' : `<button id="pBrk" aria-pressed="${q.brk}">☕ ${t('planBreak')}</button>`}</div></div>`}
     <button class="btn wide" id="pGo">${t('planGo')}</button>`);
   const press = (box, attr, set) => { if ($(box)) $(box).onclick = (e) => { const b = e.target.closest('button[data-' + attr + ']'); if (!b) return; set(b.dataset[attr]); $(box).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); }; };
   $('pX').onclick = closeDialog;
-  press('pLvl', 'l', (v) => (q.level = +v)); press('pLvl2', 'l', (v) => (q.level2 = +v)); press('pStart', 'st', (v) => (q.start = v));
+  press('pLvl', 'l', (v) => (q.level = +v)); press('pLvl2', 'l', (v) => (q.level2 = +v)); press('pStart', 'st', (v) => (q.start = v)); press('pDay', 'd', (v) => { tourDay = v > lawClock().today ? v : null; });
   if ($('pTwo')) $('pTwo').onclick = () => { q.two = !q.two; const top = $('dlgBody').scrollTop; drawPlanDialog(); $('dlgBody').scrollTop = top; };
   if ($('pPref')) $('pPref').onclick = (e) => { const b = e.target.closest('button[data-p]'); if (!b) return; const v = b.dataset.p, on = !q.prefs.includes(v); q.prefs = on ? [...q.prefs, v] : q.prefs.filter((x) => x !== v); b.setAttribute('aria-pressed', on); };
   const setPlace = (name, c) => { q.place = { name, c }; q.start = null; q.starts = null; const top = $('dlgBody').scrollTop; drawPlanDialog(); $('dlgBody').scrollTop = top; if (ski) loadStarts(); };
@@ -181,6 +181,7 @@ async function runPlan(old = null) { // old: bisherige Route, wenn eine andere g
   } catch (e) { if (e.message === 'netz') msg = 'planNoNet'; else console.error(e); }
   if (no !== planNo) return;
   if (rt?.none) { msg = rt.none; rt = null; }
+  if (msg === 'planLawNone' && !rt) { closeDialog(); goTo(q.place.name, q.place.c); renderSheet(); return toast(t(tourDay ? 'planOutNone' : msg), 7000); } // dort stehen die Alternativen
   if (!rt) { drawPlanDialog(); return toast(t(msg), 7000); }
   if (same) setTimeout(() => toast(t('planOnlyOne'), 6000), 100);
   else if (q.start !== first && q.area === 'ski') { const nm = (id) => { const s = q.starts.find((x) => x.id === id); return s?.sub || !s?.town ? s?.name || '' : s.town; }; setTimeout(() => toast(t('planOtherStart', { a: nm(first), b: nm(q.start) }), 8000), 100); }
@@ -303,7 +304,8 @@ async function makeMatch(q) {
   /* Lawinenlage: Touren, von denen die App abrät, schlägt sie nicht vor. Weniger Gefahr zuerst. */
   await Promise.race([loadLaw(), new Promise((ok) => setTimeout(ok, 4000))]);
   list = list.slice(0, 60); await Promise.race([Promise.all(list.map((x) => terrainOf(x.r))), new Promise((ok) => setTimeout(ok, 6000))]);
-  const rank = { info: 0, warn: 1, none: 2 }; for (const x of list) x.adv = lawAdvice(lawAt(x.r.ll), x.r);
+  const day = dayNow(); if (day !== lawClock().today) { outList = c; await loadWx([listPoint(c), ...list.slice(0, 20).map((x) => topPoint(x.r))]); }
+  const rank = { info: 0, calm: 0, warn: 1, none: 2, far: 2 }; for (const x of list) x.adv = routeState(x.r, day).adv;
   const open = list.filter((x) => terrOpen(x.r) || (q.level === 1 && !onPiste(x.r) && x.r.terr === undefined)); // Steilheit nicht geladen
   list = list.filter((x) => !open.includes(x)); if (!list.length) return { none: 'planTerrNone' };
   if (q.level === 1) { list = list.filter((x) => onPiste(x.r) || steepOf(x.r) < LAW_STEEP); if (!list.length) return { none: 'planSteepNone' }; } // Einsteiger nicht unter steile Hänge schicken
