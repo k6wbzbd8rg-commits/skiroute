@@ -43,9 +43,10 @@ function planTeaser() {
   if (AREAS[area].soon) return '';
   const last = lastPlan();
   return `<button class="planbtn" id="planOpen"><span class="em">✨</span><span><b>${t('planBtn')}</b><span>${t(area === 'ski' ? 'planBtnSki' : 'planBtnWalk')}</span></span></button>
-    ${last && last.area === area ? `<button class="btn alt wide" id="planLast">${t('planLast')}: ${esc(last.name)}</button>` : ''}${marksHtml()}`;
+    ${last && last.area === area ? `<button class="btn alt wide" id="planLast">${t('planLast')}: ${esc(last.name)}</button>` : ''}${gpxStart()}${marksHtml()}`;
 }
 function bindTeaser() {
+  bindGpxStart();
   if ($('planOpen')) $('planOpen').onclick = () => planDialog();
   if ($('planLast')) $('planLast').onclick = () => { const r = revivePlan(lastPlan()); showPlan(r); recheck(r); };
 }
