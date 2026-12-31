@@ -462,7 +462,7 @@ const wideLow = matchMedia('(orientation:landscape) and (max-height:500px)'); //
 function sheetPad() { return wideLow.matches ? { top: 60, bottom: 20, left: 420, right: 70 } : innerWidth >= 900 ? { top: 130, bottom: 40, left: 440, right: 70 } : { top: 140, bottom: sheet.getBoundingClientRect().height + 20, left: 30, right: 70 }; }
 
 function gradeBadge(r) { const say = (k) => `role="img" title="${esc(t(k))}" aria-label="${esc(t(k))}"`; if (r.noGrade || r.noAlt) return `<span class="grade gx" ${say('noGrade')}>?</span>`; return `<span class="grade ${r.kind === 'p' ? 'p' : 'g'}${r.grade}" ${say('grade' + r.grade)}>${r.grade}</span>`; }
-function fitTag(r) { if (!fitOf(r)) return `<span class="tag">${t(r.circuit ? 'withLifts' : 'noGrade')}</span>`; if (r.noGrade) return `<span class="tag up">${t('noGrade')}</span>`; const f = fitOf(r), no = lawStopped(r), wait = !no && terrOpen(r); return `<span class="tag ${no ? 'hard' : wait ? '' : f}"${ROUTES.has(r.id) ? ` data-fit="${r.id}"` : ''}>${t(no ? 'lawTag' : wait ? 'terrTag' : 'fit_' + f)}</span>`; } // bei Abraten kein grünes „passt zu dir“
+function fitTag(r) { if (!fitOf(r)) return `<span class="tag">${t(r.circuit ? 'withLifts' : 'noGrade')}</span>`; if (r.noGrade) return `<span class="tag up">${t('noGrade')}</span>`; const f = fitOf(r), no = lawStopped(r), wait = !no && terrOpen(r), est = tourDay && dayOn() && !no && ['warn', 'none', 'far'].includes(routeState(r).adv); return `<span class="tag ${no ? 'hard' : wait || est ? '' : f}"${ROUTES.has(r.id) ? ` data-fit="${r.id}"` : ''}>${t(no ? (tourDay && dayOn() ? 'outTag' : 'lawTag') : wait ? 'terrTag' : 'fit_' + f)}</span>`; } // bei Abraten kein grünes „passt zu dir“
 const title = (r) => (r.name || '').replace(/\s*[-–]?\s*fixme/i, '') || r.ref || (r.from && r.to ? `${r.from} – ${r.to}` : t(r.kind === 'p' ? 'unnamedRun' : 'unnamed'));
 /* Strecke und Höhenmeter für Liste und Aufnahme: Pisten gehen bergab */
 const lenOf = (r) => (r.area && !r.plan ? r.len / 2 : r.len); // Pistenflächen sind umrandet. Bei geplanten Routen steht in area die Sportart.
@@ -1363,6 +1363,7 @@ initMap();
 initSafety();
 initOpen();
 gridReady.then(() => refreshRoutes());
+if (dayOn() && marks().length) setTimeout(() => checkMarks().catch(console.error), 3000);
 
 if (!openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); else if (walkMoved()) walkNotice(); }
 addEventListener('hashchange', () => openLink(location.href));

@@ -109,6 +109,17 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 Es zählt die höchste Stufe des Tages in allen Regionen der Tour, ab 17 Uhr auch der Bericht für morgen. Warnungen kommen nur, solange die App läuft; bei geschlossener App bräuchte es einen Server. Meldungen liegen auf dem Gerät und lassen sich als Link (`#m=`) teilen.
 
+## Skitour nach Datum planen
+
+`outlook.js` zeigt für Skitour und Schneeschuh acht Tage (heute bis in sieben Tagen), in der Liste, bei jeder Tour und in „Route für mich“.
+
+- **Amtlicher Bericht:** gilt nur bis 17 Uhr des nächsten Tages. Liegt er für den Wunschtag vor, zählt nur er.
+- **Spätere Tage:** Einschätzung der App aus Neuschnee der vier Tage bis dahin, Wind, Erwärmung und Regen (Open-Meteo, am höchsten Punkt der Tour), dem letzten Bericht und der Tendenz des Warndienstes. Sie nennt nie eine Stufe, nie „sicher“, und ohne vollständige Daten heißt sie „unbekannt“.
+- **Abraten:** ab 30 cm Neuschnee, bei starkem Wind oder Kälte ab 20 cm. Die Schwellen folgen der kritischen Neuschneemenge aus dem [SLF-Merkblatt](https://wsl.ch/fileadmin/user_upload/SLF/Lawinen/Lawinenkunde_und_Praevention/KAT/20221006_Lawinenfolder_d_web.pdf). Außerdem bis drei Tage nach Stufe 4 und bis zwei Tage nach einem Bericht, bei dem die App von der Tour abrät. Aufstiege auf der Piste: warnen statt abraten.
+- **Alternativen:** bis zu drei Touren im Umkreis von 120 km aus anderen Warnregionen, passend zum Können. Bedingung ist amtlich Stufe 1 oder 2 oder eine Vorhersage ohne Warnzeichen, geprüft an der ganzen Strecke. Gibt es keine, rät die App zum Verschieben.
+- **Vorgemerkte Touren** (`sr.marks`) prüft die App beim Öffnen neu. Eine Nachricht bei geschlossener App bräuchte einen Server.
+- **Vor dem ersten Verkauf klären:** Die freie Nutzung von [Open-Meteo](https://open-meteo.com/en/terms) gilt nur für nicht kommerzielle Apps.
+
 ## Wanderwege und Sperren
 
 **Bestand** (OpenStreetMap, Stand 24.12.2026): Die Routen in `data/c_*.json` und `data/long.json` bleiben unverändert. `data/w1_*.json` ergänzt je Kachel fehlende markierte Wege und benannte Wege als Routen (`r`), unbenannte Wanderwege und Verbindungen als Netz für Karte und Planer (`w`), Schwierigkeit bestehender Routen (`g`), schwere Abschnitte (`s`) und eingetragene Sperren (`c`). Wege, die nicht in OpenStreetMap stehen, fehlen. Pfade ohne Namen und ohne Wanderangabe sind absichtlich nicht dabei.
@@ -145,6 +156,8 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 `node tests/track.cjs` prüft Pausen und Tempo mit nachgestellten Skitagen.
 
 `node tests/lawine.cjs` prüft Lawinenstufen, Ausfälle des Berichts und Meldungen.
+
+`node tests/planung.cjs` prüft die Planung nach Datum: Abraten, Alternativen, Ausfälle der Vorhersage, vorgemerkte Touren.
 
 `node tests/offen.cjs` prüft offene, geschlossene und unbekannte Pisten, alte Meldungen und den Neuschnee-Hinweis.
 
