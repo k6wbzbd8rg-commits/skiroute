@@ -82,7 +82,7 @@ function lawFound(pts) {
   const out = { found, hole }; if (lawRegions) lawMemo.set(pts, out); return out;
 }
 /* Höchste Stufe entlang der Punkte. lv 0 heißt: kein aktueller Bericht. part: für ein Stück der Strecke fehlt die Angabe. */
-function lawAt(pts) {
+function lawAt(pts, only) { // only: nur dieser Tag, sonst heute und ab 17 Uhr auch morgen
   const c = lawClock(), { found, hole } = lawFound(pts);
   const day = (d) => {
     const D = lawDays[d], o = { day: d, lv: 0, at: D?.at || 0, part: hole, ids: [] }; let top = null;
@@ -93,6 +93,7 @@ function lawAt(pts) {
     if (top) { o.lv = top[0]; o.high = top[1]; o.low = top[2]; o.am = top[3]; o.pm = top[4]; }
     return o;
   };
+  if (only) { const o = day(only); return { ...o, today: o.lv, next: null, reg: o.reg || [...found.values()].find((x) => x.inside)?.r || null, regions: found.size, all: [...found.keys()], old: !!o.lv && Date.now() - o.at > 3 * 3600000 }; }
   const today = day(c.today), next = c.evening ? day(c.tomorrow) : null, main = next && next.lv > today.lv ? next : today;
   const home = [...found.values()].find((x) => x.inside)?.r || [...found.values()][0]?.r || null;
   return { ...main, today: today.lv, next: next ? next.lv : null, part: main.part || !!(next?.lv && next.part), reg: main.reg || home, regions: found.size, all: [...found.keys()], old: !!main.lv && Date.now() - main.at > 3 * 3600000 };
@@ -154,14 +155,14 @@ async function terrainOf(r) { // höchste Klasse, die auf mindestens 100 m der S
   return (r.terr = [45, 40, 35, 30].find((k) => n[k] >= 2) || 0);
 }
 /* Ab Stufe 3 entscheidet das Gelände ringsum, ob abgeraten wird. Solange die Karte dafür fehlt, sagt die App das und zeigt kein Grün. */
-const terrOpen = (r) => (r?.kind === 's' || r?.kind === 'n') && r.terr === undefined && !onPiste(r) && !!lawRegions && lawAt(r.ll).lv >= LAW_WARN;
+const terrOpen = (r) => (r?.kind === 's' || r?.kind === 'n') && r.terr === undefined && !onPiste(r) && !!lawRegions && lawAt(r.ll).lv >= LAW_WARN; // auch für spätere Tage zählt der letzte Bericht
 async function terrList(list) {
   if (lawKind() !== 'full') return; await loadLaw();
   const L = list.filter(terrOpen); if (!L.length) return;
   await Promise.all(L.map(terrainOf)); drawLawSlots();
 }
 /* Bei Stufe 3 oder höher steht an der Tour selbst, dass abgeraten wird */
-const lawStopped = (r) => lawKind(area, r) === 'full' && !!lawRegions && lawAdvice(lawAt(r.ll), r) === 'stop';
+const lawStopped = (r) => lawKind(area, r) === 'full' && !!lawRegions && (dayOn() ? routeState(r).adv : lawAdvice(lawAt(r.ll), r)) === 'stop'; // Skitour: am gewählten Tag (outlook.js)
 const lawLink = (reg) => { const u = lawRegions?.services[reg?.s]?.u || {}; return u[lang] || (lang === 'de' ? u.de : u.en) || u.en || Object.values(u)[0] || 'https://www.avalanches.org'; };
 const clockTime = (ms) => new Date(ms).toLocaleTimeString(LOCALES[li()], { hour: '2-digit', minute: '2-digit' });
 
@@ -169,7 +170,7 @@ const lawHead = (l, adv) => (!l.lv ? t('lawNone') : adv === 'none' ? t('lawAtLea
 const lawWhen = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? clockTime(ms) : hzAge(ms)); // Abruf von gestern mit Datum
 function lawCard(pts, o = {}) {
   if (lawBusy && !Object.keys(lawDays).length) return `<div class="law"><p>${t('lawLoading')}</p></div>`;
-  const l = lawAt(pts), adv = lawAdvice(l, o.route);
+  const l = lawAt(pts, o.day), adv = lawAdvice(l, o.route);
   if (o.onlyHigh && lawQuiet(l, o.route)) return '';
   const reg = l.reg, name = reg ? (lang === 'de' ? reg.n : reg.e || reg.n) : '', svc = lawRegions?.services[reg?.s]?.n;
   const lines = [];
@@ -181,7 +182,7 @@ function lawCard(pts, o = {}) {
   }
   const col = adv === 'none' ? 0 : l.lv;
   return `<div class="law ${adv}" role="${adv === 'stop' ? 'alert' : 'note'}">
-    <div class="lawh"><span class="lawn" style="background:${LAW_COL[col]};color:${col === 0 || col >= 4 ? '#fff' : '#111'}">${col || '?'}</span><span><b>${lawHead(l, adv)}</b>${name ? `<span class="small">${esc(name)}</span>` : ''}</span></div>
+    <div class="lawh"><span class="lawn" style="background:${LAW_COL[col]};color:${col === 0 || col >= 4 ? '#fff' : '#111'}">${col || '?'}</span><span><b>${o.day ? esc(fmtDay(o.day)) + ': ' : ''}${lawHead(l, adv)}</b>${name ? `<span class="small">${esc(name)}</span>` : ''}</span></div>
     ${adv === 'stop' ? `<p><b>${t('lawDont')}</b></p>` : ''}<p>${lawText(l, o.route)}</p>
     ${probHtml(l)}
     ${lines.length ? `<p class="small">${lines.map(esc).join('<br>')}</p>` : ''}
@@ -197,14 +198,15 @@ const PROB_URL = 'https://static.avalanche.report/eaws_bulletins/{d}/{d}-{s}.jso
 const PROB_KIND = ['new_snow', 'wind_slab', 'persistent_weak_layers', 'wet_snow', 'gliding_snow'];
 function loadProbs(day, svc) {
   const k = day + svc, o = PROBS[k]; if (o && (o.busy || o.m || Date.now() - o.at < 5 * 60000) && !(o.m && Date.now() - o.at > 3 * 3600000)) return;
-  const n = (PROBS[k] = { at: Date.now(), busy: true, m: o?.m || null }), ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
-  fetch(PROB_URL.split('{d}').join(day).replace('{s}', svc), { signal: ctl.signal }).then((r) => (r.ok ? r.json() : null)).then((d) => {
-    if (!Array.isArray(d?.bulletins)) return; const m = {}, lim = (v) => (v === 'treeline' ? v : +v > 0 && +v < 5000 ? +v : null);
+  const n = (PROBS[k] = { at: Date.now(), busy: true, m: o?.m || null, trend: o?.trend || {} }), ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+  n.job = fetch(PROB_URL.split('{d}').join(day).replace('{s}', svc), { signal: ctl.signal }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!Array.isArray(d?.bulletins)) return; const m = {}, trend = {}, lim = (v) => (v === 'treeline' ? v : +v > 0 && +v < 5000 ? +v : null);
     for (const b of d.bulletins) {
       const list = (b.avalancheProblems || []).filter((p) => PROB_KIND.includes(p.problemType)).slice(0, 5).map((p) => ({ k: p.problemType, a: PROB_ASP.filter((x) => p.aspects?.includes(x)), lo: lim(p.elevation?.lowerBound), hi: lim(p.elevation?.upperBound) }));
-      for (const g of b.regions || []) m[g.regionID] = list;
+      const T = [b.tendency].flat().find((x) => x?.tendencyType && x.validTime?.endTime), end = T ? Date.parse(T.validTime.endTime) - 1000 : NaN;
+      for (const g of b.regions || []) { m[g.regionID] = list; if (Number.isFinite(end)) trend[g.regionID] = { k: T.tendencyType, day: lawClock(end).today }; }
     }
-    n.m = m;
+    n.m = m; n.trend = trend;
   }).catch(() => {}).finally(() => { clearTimeout(tm); n.busy = false; drawLawSlots(); });
 }
 function probHtml(l) {
@@ -214,18 +216,19 @@ function probHtml(l) {
   return `<div class="small"><b>${t('probTitle')}</b>${list.map((p) => `<br>${t('prob_' + p.k)}: ${[alt(p.lo, 'probLo'), alt(p.hi, 'probHi'), p.a.length === 8 ? t('probAll') : p.a.length ? t('probAsp', { a: p.a.map((x) => names[PROB_ASP.indexOf(x)]).join(', ') }) : ''].filter(Boolean).join(', ') || t('probOpen')}`).join('')}</div>`;
 }
 function drawLawSlots() { for (const [id, s] of Object.entries(lawSlots)) { const el = $(id); if (el) el.innerHTML = lawCard(s.pts, s.o); else delete lawSlots[id]; }
-  document.querySelectorAll('[data-fit]').forEach((el) => { const r = ROUTES.get(el.dataset.fit); if (r) el.outerHTML = fitTag(r); }); }
+  drawOut(); redrawTags(); }
+function redrawTags() { document.querySelectorAll('[data-fit]').forEach((el) => { const r = ROUTES.get(el.dataset.fit); if (r) el.outerHTML = fitTag(r); }); }
 function lawForRoute(r) {
   const k = lawKind(area, r); if (k === 'full' && r.terr === undefined) terrainOf(r).then((s) => { if (s === undefined) return; const el = $('steepV'); if (el && selected && selected.id === r.id) { selected.terr = s; el.textContent = steepText(selected); } drawLawSlots(); });
-  return k ? lawSlot('lawRoute', r.ll, { route: r, onlyHigh: k === 'high' }) : ''; }
+  return k && dayOn() ? outBlock(r.ll, r) : k ? lawSlot('lawRoute', r.ll, { route: r, onlyHigh: k === 'high' }) : ''; }
 /* „24°“ für die Spur, „ab 35°“ wenn das Gelände steiler ist */
 const steepText = (r) => (r.steep > 50 ? '> 50°' : r.terr > r.steep ? t('steepFrom', { s: r.terr }) : r.steep + '°'); // über 50° ist das Geländemodell zu grob für eine genaue Zahl
-function lawForList(c) { const k = lawKind(); return k ? lawSlot('lawList', [c], { onlyHigh: k === 'high' }) : ''; }
+function lawForList(c) { const k = lawKind(); return k && dayOn() ? outBlock([c]) : k ? lawSlot('lawList', [c], { onlyHigh: k === 'high' }) : ''; }
 
 /* Lawinenlage fürs PDF: mit Datum, weil das Blatt länger lebt als der Bericht */
 function lawPdf(r) {
   const l = lawAt(r.ll), adv = lawAdvice(l, r), day = `${fmtDate(Date.now())}, ${clockTime(Date.now())}`;
-  return [adv, [`${day}: ${lawHead(l, adv)}`, (adv === 'stop' ? t('lawDont') + ' ' : '') + lawText(l, r), ...(l.lv ? [t('lawFetched', { t: hzAge(l.at) }) + (l.old || lawFailed ? ' ' + t('lawOld') : '')] : []), ...(l.lv && l.part ? [t('lawPart')] : []), t('planAval')]];
+  return [adv, [`${day}: ${lawHead(l, adv)}`, (adv === 'stop' ? t('lawDont') + ' ' : '') + lawText(l, r), ...(l.lv ? [t('lawFetched', { t: hzAge(l.at) }) + (l.old || lawFailed ? ' ' + t('lawOld') : '')] : []), ...(l.lv && l.part ? [t('lawPart')] : []), ...(tourDay && dayOn() && !routeState(r).off ? [`${fmtDay(dayNow())}: ${t('outHead_' + routeState(r).adv)}. ${t('outNote')}`] : []), t('planAval')]];
 }
 
 /* Vor dem Start einer Aufnahme: true, wenn es losgehen darf */
@@ -238,8 +241,9 @@ async function lawGate(r) {
   if ((adv === 'info' && !old) || (k === 'high' && (!pts.length || lawQuiet(l, r)))) return true;
   return new Promise((done) => {
     openDialog(`<h2>${t(adv === 'stop' ? 'lawGateStop' : adv === 'warn' ? (l.lv >= LAW_STOP ? 'lawGateHigh' : 'lawGateWarn') : adv === 'info' ? 'lawGateOld' : 'lawGateNone')}</h2>${lawCard(pts, { route: r })}
-      <button class="btn wide" id="lawBack">${t('lawBack')}</button><button class="btn alt wide" id="lawGo">${t(l.lv && !l.part && !old ? 'lawGo' : 'lawGoNone')}</button>`);
+      <button class="btn wide" id="lawBack">${t('lawBack')}</button>${adv === 'stop' && r && dayOn() ? `<button class="btn alt wide" id="lawAlt">${t('altGo')}</button>` : ''}<button class="btn alt wide" id="lawGo">${t(l.lv && !l.part && !old ? 'lawGo' : 'lawGoNone')}</button>`);
     $('lawBack').onclick = () => { closeDialog(); done(false); };
+    if ($('lawAlt')) $('lawAlt').onclick = () => { closeDialog(); done(false); altFromGate(r); };
     $('lawGo').onclick = () => { lawNote(l.lv, false, l); closeDialog(); done(true); };
   });
 }
