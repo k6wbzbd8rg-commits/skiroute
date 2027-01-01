@@ -212,8 +212,8 @@ function fitOf(r, a = area) { // null: lässt sich nicht einschätzen
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 let baseTry = 0;
 async function fetchStyle() { // Hintergrundkarte, null ohne Netz
-  baseTry = Date.now(); const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
-  try { const r = await fetch(STYLE_URL, { signal: ctl.signal }); return r.ok ? await r.json() : null; } catch { return null; } finally { clearTimeout(tm); }
+  baseTry = Date.now(); const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), offAreas().length ? 3000 : 6000);
+  try { const r = await fetch(STYLE_URL, { signal: ctl.signal }); return r.ok ? await r.json() : await offStyle(); } catch { return offStyle(); } finally { clearTimeout(tm); }
 }
 /* Ohne Netz gestartet: Hintergrundkarte nachholen, sobald wieder Empfang da ist */
 async function reviveBase() {
@@ -290,7 +290,7 @@ let terrainOn = false;
 async function initMap() {
   const got = await fetchStyle(), style = got || FALLBACK_STYLE; baseOk = !!got;
   const v = store.get('sr.view', null), start = okSpot(v?.c) && Number.isFinite(v.z) ? v : { c: [11.2, 47.05], z: 9 };
-  map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: false, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
+  map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: false, transformRequest: offRequest, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
   map.once('style.load', () => { // nicht auf alle Kacheln der Hintergrundkarte warten
     addLayers(); mapReady = true; applyLayers(); refreshRoutes(); if (!linkOpened) offerDraft();
@@ -708,7 +708,7 @@ $('bLayers').onclick = () => {
     <button data-t="slope" role="menuitemcheckbox" aria-checked="${layerState.slope}">${t('lSlope')} <span>${layerState.slope ? '✓' : ''}</span></button>
     ${layerState.slope ? `<div class="leg"><span><i style="background:#f5dc00"></i>30°</span><span><i style="background:#ff8c00"></i>35°</span><span><i style="background:#e61e1e"></i>40°</span><span><i style="background:#9628aa"></i>45°</span>${slopeBad ? `<b class="miss">⚠ ${t('slopeBad')}</b>` : ''}<span>${t('slopeZoom')}</span><span>${t('steepNote')}</span></div>` : ''}
     <button data-t="hill" role="menuitemcheckbox" aria-checked="${layerState.hill}">${t('lHill')} <span>${layerState.hill ? '✓' : ''}</span></button>
-    ${baseOk ? '' : `<div class="leg">${t('baseOffline')}</div>`}`;
+    ${baseOk && !offMissed ? '' : `<div class="leg">${t('baseOffline')}</div>`}`;
   m.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.b) layerState.base = b.dataset.b; else layerState[b.dataset.t] = !layerState[b.dataset.t]; applyLayers(); if (b.dataset.t === 'slope') { slopeBad = true; reloadSlope(); } $('bLayers').click(); $('bLayers').click(); };
 };
 
