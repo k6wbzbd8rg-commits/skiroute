@@ -66,6 +66,8 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 `gpx.js` lädt eigene Routen aus einer GPX-Datei („Eigene Route laden“ auf der Karte). Die Datei bleibt auf dem Gerät (`sr.gpx`, `sr.tour.gpx`, höchstens 10 Routen). Lawinenlage, Hangneigung und Wegsperren gelten dafür wie für jede andere Tour. Bei großen Lücken zwischen den Punkten nennt die App keine Schwierigkeit. `node tests/gpx.cjs` prüft das.
 
+`offline.js` speichert auf Wunsch 15 km rund um einen Ort für unterwegs („Karte ohne Netz speichern“, höchstens 5 Gebiete, `sr.offline`): Hintergrundkarte im Speicher `sr-karte-1`, eigene Daten in `sr-v1-data`. OpenFreeMap erlaubt das bis 3000 Kacheln und 50 MB je Download mit höchstens 4 Anfragen zugleich, darunter bleiben. Lawinenlage, Wetter, Pistenmeldungen und Luftbild brauchen weiter Netz. `node tests/offline.cjs` prüft das.
+
 `track.js` rechnet aus den Punkten Abfahrten, Lifte und Pausen (ohne Oberfläche, auch in Node ladbar):
 
 - **Pause:** mindestens 5 Minuten am selben Ort, auch wenn das GPS dort ausfällt. Sie zählt weder zur Abfahrtszeit noch zum Durchschnittstempo. Steht der Lift unterwegs, bleibt das Liftzeit. Kürzeres Stehen am Anfang oder Ende einer Abfahrt zählt nicht zur Fahrzeit.
