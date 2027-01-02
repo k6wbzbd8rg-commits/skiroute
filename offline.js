@@ -45,7 +45,7 @@ const offKeep = (c) => [...offMapTiles(c).map((p) => `${OFF_HOST}planet/${p.join
 /* Eigene Dateien: Pisten, Touren, Wege, Hangneigung und Höhen */
 async function offOwn(c) {
   await gridReady; await loadTourIndex(); const b = offBox(c, OFF_KM), keys = keysFor(...b);
-  const sets = ['places', 'cells', 'long', 't1_index', 's1_index', 'w1_index', 'lawine-regionen-2', ...keys.flatMap((k) => ['c_' + k, 'w1_' + k, ...TOUR_SETS.map((s) => s + '_' + k).filter((x) => tourKeys.has(x))])];
+  const sets = ['places-2', 'cells-2', 'gebiete-1', 'orte-1', 'long', ...TOUR_SETS.map((s) => s + '_index'), 'w1_index', 'lawine-regionen-2', ...keys.flatMap((k) => ['c_' + k, 'z1_' + k, 'w1_' + k, ...TOUR_SETS.map((s) => s + '_' + k).filter((x) => tourKeys.has(x))])];
   return [...sets.map((n) => `data/${n}.json`), 'tiles/base.wasm', ...offTiles(b, 8).flatMap(([, x, y]) => [`tiles/${x}_${y}.wasm`, `tiles/dem_${x}_${y}.wasm`])].map((u) => new URL(u, document.baseURI).href);
 }
 
@@ -125,3 +125,16 @@ async function offRun(s) {
 }
 /* Der Browser hat die Kacheln weggeräumt: dann auch nicht mehr als gespeichert anzeigen */
 if (canOffline) setTimeout(async () => { if (offAreas().length && navigator.onLine && !(await offSaved(STYLE_URL).catch(() => true))) { store.del('sr.offline'); if (mode === 'map' && !selected) renderSheet(); } }, 4000);
+/* Gebiete, die vor einer Umstellung der Tourendaten gespeichert wurden: fehlende Dateien einmal still nachladen. Bei neuen Dateinamen in offOwn die Nummer erhöhen. */
+const OFF_SET = 2;
+async function offTopUp() {
+  if (!offAreas().length || store.get('sr.offlineSet', 0) === OFF_SET || offJob || !navigator.onLine) return;
+  const D = await caches.open(OFF_DATA);
+  for (const u of new Set((await Promise.all(offAreas().map((x) => offOwn(x.c)))).flat())) {
+    if (await D.match(u)) continue;
+    const r = await fetch(u); if (r.status === 404) continue; if (!r.ok) return; // beim nächsten Start noch einmal
+    await D.put(u, r);
+  }
+  store.set('sr.offlineSet', OFF_SET);
+}
+if (canOffline) setTimeout(() => offTopUp().catch(() => {}), 9000);

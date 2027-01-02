@@ -56,6 +56,16 @@ const STYLE = { version: 8, name: 'Test', sprite: OFM + 'sprites/x/ofm', glyphs:
   await page.evaluate(() => map.jumpTo({ center: [7.7, 46], zoom: 13 })); await page.waitForTimeout(1200); check('Außerhalb fehlt die Karte, die App merkt es', await page.evaluate(() => offMissed));
   await ctx.setOffline(false); mode = 'ok'; week = '20270108'; n = 0; await page.waitForFunction(() => !offMissed, null, { timeout: 10000 }); await page.waitForTimeout(2500); check('Wieder Empfang: Kacheln werden nachgeholt', n > 0, n);
 
+  /* Alles, was die Apps beim Start und im Gebiet lesen, muss im Gespeicherten sein, auch wenn es vorher nie geladen war */
+  const need = new Set(), seen = (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/data/')) need.add(u.pathname); };
+  await page.goto(base); await ready(); await page.evaluate(async () => { await caches.delete('sr-v1-data'); store.del('sr.offlineSet'); await offTopUp(); });
+  const c2 = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, locale: 'de-DE', serviceWorkers: 'block' }); await c2.route((u) => u.hostname !== '127.0.0.1', (r) => r.abort());
+  await c2.addInitScript(() => localStorage.setItem('sr.view', JSON.stringify({ c: [12.24, 47.46], z: 13 })));
+  for (const p of ['', 'touren/']) { const q = await c2.newPage(); q.on('response', (r) => r.ok() && seen(r)); await q.goto(base + p); await q.waitForFunction(() => mapReady && PLACES, null, { timeout: 60000 }); await q.evaluate(async () => { const b = offBox([12.24, 47.46], 10); for (const [k] of areasOf(APP)) { area = k; await loadBox(...b); } }); await q.waitForTimeout(1500); }
+  await c2.close();
+  const miss = await page.evaluate(async (l) => { const D = await caches.open('sr-v1-data'), o = []; for (const u of l) if (!(await D.match(new URL(u, location.origin).href))) o.push(u); return o; }, [...need]);
+  check('Alle gelesenen Tourendaten sind gespeichert', need.size > 8 && !miss.length, miss.length ? miss.join(', ') : need.size + ' Dateien');
+
   /* Zweites Gebiet, abbrechen, löschen */
   await page.goto(base); await ready(); await go('Ischgl'); await page.click('#offOpen'); await page.click('#offGo'); await page.waitForTimeout(300); await page.click('#dClose'); await page.waitForSelector('#offGo');
   check('Abbrechen räumt auf, das erste Gebiet bleibt', (await count()) === all && (await page.evaluate(() => offAreas().length)) === 1, await count());
