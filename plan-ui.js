@@ -73,10 +73,11 @@ const meetAtH = (r) => Math.max(r.meetH, r.other?.meetH || 0); // wer zuerst da 
 function drawPlanDialog() {
   const q = planQ, m = planMode(), ski = m === 'ski', chip = (k, v, on, label) => `<button data-${k}="${esc(v)}" aria-pressed="${on}">${label}</button>`;
   const far = ski && q.starts?.length ? q.starts.find((s) => s.id === q.start)?.d || 0 : 0; // nächstes Gebiet liegt woanders
-  const custom = q.place && !(ski && SKI_AREAS.some((a) => a[0] === q.place.name));
+  const land = landNow(q.place?.c || (mapReady ? map.getCenter().toArray() : null)), all = gebList().filter((x) => x[3] === land), pick = gebList().length ? all.slice(0, 10).map((x) => [x[0], [x[1], x[2]]]) : ski ? SKI_AREAS : []; // ohne Verzeichnis: die kurze Liste
+  const custom = q.place && !pick.some((a) => a[0] === q.place.name);
   openDialog(`<div class="row between dlghead"><h2>✨ ${t('planBtn')}</h2><button class="icon" id="pX" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
     <div class="q"><b>${t(ski ? 'planWhereSki' : 'planWhere')}</b>
-      <div class="chips" id="pAreas">${custom ? `<button aria-pressed="true">📍 ${esc(q.place.name === t('yourLocation') ? t('myPlace') : q.place.name)}</button>` : ''}${ski ? SKI_AREAS.map((a, i) => chip('i', i, q.place?.name === a[0], a[0])).join('') : ''}<button id="pHere">◎ ${t('useLocation')}</button></div>
+      ${gebList().length ? landChips(land) : ''}<div class="chips" id="pAreas">${custom ? `<button aria-pressed="true">📍 ${esc(q.place.name === t('yourLocation') ? t('myPlace') : q.place.name)}</button>` : ''}${pick.map((a, i) => chip('i', i, q.place?.name === a[0], esc(a[0]))).join('')}${all.length > 10 ? `<button id="pAll">${t('landAll', { n: fmtN(all.length) })}</button>` : ''}<button id="pHere">◎ ${t('useLocation')}</button></div>
       <input type="text" id="pPlace" placeholder="${t('planPh')}" aria-label="${t('planPh')}" autocomplete="off"><div id="pSug"></div>
       ${ski && q.starts?.length ? `<b>${t('planStartWhere')}</b><div class="chips" id="pStart">${q.starts.map((s) => `<button data-st="${esc(s.id)}" aria-pressed="${s.id === q.start}" ${s.shut ? 'disabled' : ''}>${esc(s.town || s.name)}${s.town && s.sub ? ` <span class="small mut">${esc(s.name)}</span>` : ''}${s.d > 3500 && custom ? ` <span class="small mut">${fmtDist(s.d)}</span>` : ''}${s.shut ? ` <span class="small">· ${t('planShut')}</span>` : ''}</button>`).join('')}</div>${far > 3500 && custom ? `<p class="hint">${t('planFar', { d: fmtDist(far) })}</p>` : ''}` : ''}</div>
     <div class="q"><b>${t('planLevel')}</b><div class="chips" id="pLvl">${[1, 2, 3, 4].map((l) => chip('l', l, q.level === l, t('level' + l))).join('')}</div>${!ski ? '' : `${q.two ? '' : `<span class="hint">${t('planLevelHint')}</span>`}<div class="chips"><button id="pTwo" aria-pressed="${q.two}">👨‍👩‍👧 ${t('famBtn')}</button></div>`}</div>
@@ -86,12 +87,14 @@ function drawPlanDialog() {
     ${m === 'match' ? '' : `<div class="q"><b>${t('planPref')}</b><span class="hint">${t('planMulti')}</span><div class="chips" id="pPref">${PLAN_PREFS[m].map((p) => chip('p', p, q.prefs.includes(p), PREF_EM[p] + ' ' + t((ski ? 'prefSki_' : 'pref_') + p))).join('')}${ski ? '' : `<button id="pBrk" aria-pressed="${q.brk}">☕ ${t('planBreak')}</button>`}</div></div>`}
     <button class="btn wide" id="pGo">${t('planGo')}</button>`);
   const press = (box, attr, set) => { if ($(box)) $(box).onclick = (e) => { const b = e.target.closest('button[data-' + attr + ']'); if (!b) return; set(b.dataset[attr]); $(box).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); }; };
-  $('pX').onclick = closeDialog;
+  landSeen(); $('pX').onclick = closeDialog;
   press('pLvl', 'l', (v) => (q.level = +v)); press('pLvl2', 'l', (v) => (q.level2 = +v)); press('pStart', 'st', (v) => (q.start = v)); press('pDay', 'd', (v) => { tourDay = v > lawClock().today ? v : null; });
   if ($('pTwo')) $('pTwo').onclick = () => { q.two = !q.two; const top = $('dlgBody').scrollTop; drawPlanDialog(); $('dlgBody').scrollTop = top; };
   if ($('pPref')) $('pPref').onclick = (e) => { const b = e.target.closest('button[data-p]'); if (!b) return; const v = b.dataset.p, on = !q.prefs.includes(v); q.prefs = on ? [...q.prefs, v] : q.prefs.filter((x) => x !== v); b.setAttribute('aria-pressed', on); };
   const setPlace = (name, c) => { q.place = { name, c }; q.start = null; q.starts = null; const top = $('dlgBody').scrollTop; drawPlanDialog(); $('dlgBody').scrollTop = top; if (ski) loadStarts(); };
-  $('pAreas').onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) setPlace(...SKI_AREAS[+b.dataset.i]); };
+  $('pAreas').onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) setPlace(...pick[+b.dataset.i].slice(0, 2)); };
+  $('dlgBody').querySelectorAll('[data-land]').forEach((b) => (b.onclick = () => { landPick = b.dataset.land; const top = $('dlgBody').scrollTop; drawPlanDialog(); $('dlgBody').scrollTop = top; }));
+  if ($('pAll')) $('pAll').onclick = () => landDialog((n, c) => { drawPlanDialog(); setPlace(n, c); });
   $('pHere').onclick = () => {
     if (!('geolocation' in navigator)) return toast(t('noGeo'));
     toast(t('locating'));

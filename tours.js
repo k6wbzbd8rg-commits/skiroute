@@ -2,7 +2,7 @@
 /* Skitouren vom Tal bis zum Gipfel, auch entlang von Pisten. Zusammengesetzt aus OpenStreetMap mit tools/touren (siehe README dort).
    Mehrere Wege vom selben Ort auf denselben Gipfel gehören zu einer Gruppe (grp) und stehen in der Liste als ein Eintrag. */
 const TOUR_HIDE = new Set(), TOUR_NAMES = {}, TOUR_CHUNKS = {};
-const TOUR_SETS = ['t1', 's1']; // t1: aus OpenStreetMap zusammengesetzt, s1: Schweiz, amtlich (swisstopo und SAC)
+const TOUR_SETS = ['t1', 't2', 's1']; // t1, t2: aus OpenStreetMap zusammengesetzt (t2: Slowakei, Ungarn und spätere Ergänzungen), s1: Schweiz, amtlich (swisstopo und SAC)
 let tourKeys = new Set(), tourIndex = null, tourKind = 'all'; // all | tour | piste
 function loadTourIndex() {
   startPlaces();
@@ -16,7 +16,7 @@ function loadTourIndex() {
   }));
 }
 async function loadTours(key) { // Kachel mit den vorhandenen, den zusammengesetzten und den amtlichen Touren
-  const k = key.replace(/^[ts]1_/, ''); await loadTourIndex();
+  const k = key.replace(/^[ts]\d_/, ''); await loadTourIndex();
   await Promise.all([k === key ? loadChunk(key) : null, ...TOUR_SETS.map((s) => loadTourChunk(s + '_' + k))]);
 }
 function loadTourChunk(key) {
@@ -27,9 +27,9 @@ function loadTourChunk(key) {
 function tourExtras(rt, r) {
   if (rt.kind !== 's') return;
   if (!rt.name && TOUR_NAMES[rt.id]) rt.name = TOUR_NAMES[rt.id];
-  if (!r.g) return;
+  rt.cc = r.cc || null; if (!r.g) return;
   rt.ch = !!r.ch; rt.ways = r.w || null; rt.sacGrade = r.sd || null; rt.official = r.sg || 0; rt.sacIds = r.u || null;
-  rt.grp = r.g; rt.piste = !!r.pi; rt.mix = r.m; rt.refs = r.rf || []; rt.cc = r.cc || null; rt.hand = !!r.h;
+  rt.grp = r.g; rt.piste = !!r.pi; rt.mix = r.m; rt.refs = r.rf || []; rt.hand = !!r.h;
 }
 const isBuilt = (r) => !!r?.grp;
 /* Was in Liste und Vorschläge gehört. Auf der Karte bleibt alles: Stücke ohne Namen, flache Verbindungen, grob gezeichnete Linien mit unmöglicher Steilheit */
@@ -71,10 +71,11 @@ const timeBar = () => (area === 'ski' ? '' : `<h3>${t('timeAsk')}</h3><div class
 function bindTime(body) { body.querySelectorAll('[data-time]').forEach((b) => (b.onclick = () => { listTime = b.dataset.time; refreshRoutes(); renderSheet(); })); }
 /* In der Einzelansicht: andere Wege auf denselben Gipfel und was auf der Piste gilt */
 function tourInfo(r) {
-  if (!isBuilt(r)) return '';
+  const park = r.kind === 's' && r.cc === 'SK' ? `<div class="law warn"><b>${t('ruleSkHead')}</b><span>${t('rule_SK')}</span></div>` : ''; // auch abseits der Piste
+  if (!isBuilt(r)) return park;
   const g = groupOf(r);
   const ways = g.length < 2 ? '' : `<h3>${t('otherWays', { n: g.length })}</h3><div class="list">${g.map((x) => `<button class="ritem" data-way="${x.id}" aria-pressed="${x === r}">${gradeBadge(x)}<span class="txt"><b>${esc(wayText(x))}</b><span class="meta">${fmtDist(x.len)} · ↑ ${fmtN(x.gain)} m · ${fmtDur(totalH(x) * 3600000)}</span></span></button>`).join('')}</div>`;
-  const rule = r.piste ? `<div class="law ${r.cc === 'IT' ? 'stop' : 'warn'}"><b>${t('ruleHead')}</b><span>${t(['AT', 'DE', 'CH', 'IT', 'FR'].includes(r.cc) ? 'rule_' + r.cc : 'rule_x')}</span><span>${t('ruleAll')}</span></div>` : '';
+  const rule = park ? park + (r.piste ? `<p class="hint">${t('ruleAll')}</p>` : '') : r.piste ? `<div class="law ${r.cc === 'IT' ? 'stop' : 'warn'}"><b>${t('ruleHead')}</b><span>${t(['AT', 'DE', 'CH', 'IT', 'FR'].includes(r.cc) ? 'rule_' + r.cc : 'rule_x')}</span><span>${t('ruleAll')}</span></div>` : '';
   const hand = r.hand ? `<div class="law stop"><b>${t('handHead')}</b><span>${t('handText')}</span></div>` : '';
   return `<p class="mut">${esc(wayText(r))}</p>${ways}${hand}${rule}`;
 }

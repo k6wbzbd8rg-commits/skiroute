@@ -11,7 +11,7 @@ const server = http.createServer((q, s) => {
 });
 let bad = 0;
 const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info !== '' ? ' (' + info + ')' : ''}`); };
-const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-1.json'))).regions.map((r) => r.i);
+const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-2.json'))).regions.map((r) => r.i);
 
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

@@ -46,7 +46,7 @@ const offKeep = (c) => [...offMapTiles(c).map((p) => `${OFF_HOST}planet/${p.join
 async function offOwn(c) {
   if (NATIVE) return []; // in der Handy-App liegen sie schon dabei
   await gridReady; await loadTourIndex(); const b = offBox(c, OFF_KM), keys = keysFor(...b);
-  const sets = ['places', 'orte-1', 'cells', 'long', 't1_index', 's1_index', 'w1_index', 'lawine-regionen-1', ...keys.flatMap((k) => ['c_' + k, 'w1_' + k, ...TOUR_SETS.map((s) => s + '_' + k).filter((x) => tourKeys.has(x))])];
+  const sets = ['places-2', 'cells-2', 'gebiete-1', 'orte-1', 'long', ...TOUR_SETS.map((s) => s + '_index'), 'w1_index', 'lawine-regionen-2', ...keys.flatMap((k) => ['c_' + k, 'z1_' + k, 'w1_' + k, ...TOUR_SETS.map((s) => s + '_' + k).filter((x) => tourKeys.has(x))])];
   return [...sets.map((n) => `data/${n}.json`), 'tiles/base.wasm', ...offTiles(b, 8).flatMap(([, x, y]) => [`tiles/${x}_${y}.wasm`, `tiles/dem_${x}_${y}.wasm`])].map((u) => new URL(u, document.baseURI).href);
 }
 

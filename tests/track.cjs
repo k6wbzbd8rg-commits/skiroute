@@ -54,6 +54,17 @@ A = run([LIFT, [20, 60, 0], RUN, [420, 5, 0]]);
 check('Laufende Pause wird gemeldet', A.now && near(min(A.now.ms), 7, 0.7));
 A = run([LIFT, [20, 60, 0], RUN, [420, 5, 0], [20, 200, -20]]);
 check('Nach dem Losfahren keine laufende Pause mehr', !A.now);
+/* Auf welcher Piste: von Nord nach Süd auf A, quer kreuzt C, dann weiter auf B, daneben läuft D */
+{
+  const at = (x, y) => [12.3 + x / 75230, 47.48 + y / 110540], line = (key, ...q) => { const ll = q.map(([x, y]) => at(x, y)), X = ll.map((c) => c[0]), Y = ll.map((c) => c[1]); return { key, parts: [ll], named: key !== '', b: [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)] }; };
+  const L = [line('A', [0, 0], [0, -800]), line('B', [0, -800], [300, -1600]), line('C', [-400, -400], [400, -400]), line('D', [60, 0], [60, -800])];
+  const pts = []; for (let m = 0; m <= 1600; m += 15) pts.push({ c: at((m > 800 ? (m - 800) * 0.375 : 0) + rnd() * 30, -m + rnd() * 20), t: m * 100, a: 1000 });
+  const keys = (p, l) => Track.onPiste(p, l).map((h) => (h ? h.key : '-')).filter((k, i, a) => k !== a[i - 1]).join('');
+  check('Piste je Punkt: Kreuzung und Nachbarpiste stören nicht', keys(pts, L) === 'AB', keys(pts, L));
+  check('Piste je Punkt: Wechsel an der richtigen Stelle', Math.abs(Track.onPiste(pts, L).findIndex((h) => h.key === 'B') * 15 - 800) <= 60);
+  const gone = pts.map((p, i) => (i > 20 && i < 45 ? { ...p, c: at(-200, -i * 15) } : p)); check('Neben der Piste', keys(gone, L) === 'A-AB', keys(gone, L));
+  check('Ohne Pistendaten', keys(pts, []) === '-' && !Track.onPiste([], L).length);
+}
 /* Tempo */
 const kmh = (v) => v * 3.6, smooth = { noise: 3 }, fast = () => day([[60, 600, -120, smooth], [30, 660, -150, smooth], [60, 600, -120, smooth]]);
 A = Track.analyse(fast()); check('Höchsttempo 79 km/h', near(kmh(A.vmax), 79, 6), kmh(A.vmax).toFixed(1));
