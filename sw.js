@@ -1,5 +1,5 @@
 /* Offline-Grundgerüst: App-Dateien zwischenspeichern, Daten bei Bedarf */
-const V = 'sr-v41'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
+const V = 'sr-v42'; // bei jeder Änderung an den App-Dateien erhöhen, sonst bleibt die gespeicherte Fassung alt
 const DATA = 'sr-v1-data'; // Tourendaten bleiben bei App-Updates gespeichert
 const KARTE = 'sr-karte-1'; // vom Nutzer gespeicherte Hintergrundkarte (offline.js)
 const CORE = ['./', 'index.html', 'touren/', 'touren/index.html', 'touren/icon.svg', 'style.css', 'theme.js', 'apps.js', 'app.js', 'planner.js', 'status.js', 'open.js', 'plan-ui.js', 'plan-pdf.js', 'share.js', 'safety.js', 'outlook.js', 'gorges.js', 'closures.js', 'gpx.js', 'offline.js', 'sichern.js', 'track.js', 'voice.js', 'replay.js', 'tours.js', 'i18n.js', 'maplibre-gl.js', 'maplibre-gl.css', 'icon.svg'];

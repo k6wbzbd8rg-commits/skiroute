@@ -217,6 +217,38 @@ const Track = (() => {
     const tail = rest.at(-1);
     return { pts, dist: length(pts, pauses, opt.slow ? 10 : 6), ...climb(pts, pauses, opt.slow ? 15000 : 5000), segs, sp, vmax, peak, still, pauseMs: sum('pause'), runMs: sum('run'), liftMs: sum('lift'), now: tail && tail.j === pts.length - 1 ? tail : null };
   }
+  /* Auf welcher Piste war jeder Punkt? lines: {key, parts: [Linien], area: Umriss einer Pistenfläche, named, b}. Liefert je Punkt die Linie oder null.
+     Gesucht wird die beste Zuordnung für die ganze Abfahrt: Ein Wechsel kostet etwas, sonst springt der Name an Kreuzungen und bei wackelndem GPS hin und her. */
+  const WIDE = 80, OFF = 40, SWITCH = 60; // m: so weit gesucht, ab hier eher neben der Piste, Aufschlag je Wechsel
+  function onPiste(pts, lines) {
+    const inside = (c, r) => { let q = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > c[1]) !== (r[j][1] > c[1]) && c[0] < (r[j][0] - r[i][0]) * (c[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) q = !q; return q; };
+    const off = (c, l) => {
+      if (l.area && inside(c, l.parts[0])) return 12; // in der Fläche: eine Linie direkt daneben zählt mehr
+      const kx = 111320 * Math.cos(c[1] * Math.PI / 180), ky = 110540; let d = Infinity;
+      for (const ll of l.parts) for (let i = 1; i < ll.length; i++) {
+        const ax = (ll[i - 1][0] - c[0]) * kx, ay = (ll[i - 1][1] - c[1]) * ky, dx = (ll[i][0] - ll[i - 1][0]) * kx, dy = (ll[i][1] - ll[i - 1][1]) * ky, l2 = dx * dx + dy * dy;
+        const f = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0; d = Math.min(d, Math.hypot(ax + f * dx, ay + f * dy));
+      }
+      return d;
+    };
+    const rows = []; let prev = null;
+    pts.forEach((p, i) => {
+      const now = new Map([['', { d: OFF, l: null }]]), mx = WIDE / (111320 * Math.cos(p.c[1] * Math.PI / 180)), my = WIDE / 110540;
+      for (const l of lines) {
+        if (p.c[0] < l.b[0] - mx || p.c[0] > l.b[2] + mx || p.c[1] < l.b[1] - my || p.c[1] > l.b[3] + my) continue;
+        const d = off(p.c, l); if (d > WIDE) continue;
+        const e = now.get(l.key), v = d + (l.named ? 0 : 15); if (!e || v < e.d) now.set(l.key, { d: v, l });
+      }
+      const w = i ? Math.min(3, Math.max(0.2, dist(p.c, pts[i - 1].c) / 20)) : 1; // dicht liegende Punkte zählen weniger
+      let bk = null, bs = Infinity; if (prev) for (const [k, e] of prev) if (e.s < bs) { bs = e.s; bk = k; }
+      for (const [k, e] of now) { const same = prev?.get(k); if (!prev) { e.s = e.d * w; e.from = null; } else if (same && same.s <= bs + SWITCH) { e.s = same.s + e.d * w; e.from = k; } else { e.s = bs + SWITCH + e.d * w; e.from = bk; } }
+      rows.push(now); prev = now;
+    });
+    const out = new Array(pts.length).fill(null); if (!prev) return out;
+    let k = [...prev].reduce((a, b) => (b[1].s < a[1].s ? b : a))[0];
+    for (let i = pts.length - 1; i >= 0; i--) { const e = rows[i].get(k); out[i] = e.l; k = e.from; }
+    return out;
+  }
   /* Vergessen zu stoppen: Endet die Aufnahme mit einer Fahrt in Auto, Bus oder Zug?
      Fahrt heißt: 3 Minuten lang schnell und dabei fast eben, das schafft keine Abfahrt und keine Gondel. Kommt danach noch Auf oder Ab, war es nur der Skibus.
      Liefert die Stelle, an der die Fahrt beginnt, sonst -1. */
@@ -240,6 +272,6 @@ const Track = (() => {
     }
     return w > 0 && pts[w].t - pts[0].t >= 60000 ? w : -1; // die ganze Aufnahme war eine Fahrt: nichts abzuschneiden
   }
-  return { analyse, speeds, climb, drive, PAUSE };
+  return { analyse, speeds, climb, drive, onPiste, PAUSE };
 })();
 if (typeof module !== 'undefined') module.exports = Track;

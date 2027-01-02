@@ -1109,10 +1109,10 @@ async function finishRec(r) {
     ${cut > 0 ? `<div class="card stack"><p>🚗 ${t('driveEnd', { c: fmtClock(tour.pts[cut][3]) })}</p><button class="btn wide" id="dDrive">${t('driveCut')}</button></div>` : ''}
     ${tourStats(tour)}
     ${msg ? `<div class="card">${msg}</div>` : ''}
+    <button class="btn alt wide" id="dMap">${t('tourOnMap')}</button>
     ${tourTimeline(tour)}
     ${r.sim ? `<p class="hint">${t('simSavedNote')}</p>` : ''}
     ${saved ? '' : gpxBtn()}
-    <button class="btn alt wide" id="dMap">${t('tourOnMap')}</button>
     <button class="btn wide" id="dOk">${t('toLogbook')}</button>`);
   if (!saved) $('dGpx').onclick = () => saveGpx(tour.name, tour.pts); // nicht gespeichert: wenigstens als Datei sichern
   $('dOk').onclick = () => { closeDialog(); navRoute = null; setSel(null); if (mapReady) map.getSource('track').setData(fc([])); showTab('log'); };
@@ -1200,8 +1200,9 @@ function renderLog() {
 }
 function openTour(tour) {
   const { x } = tourData(tour);
-  openDialog(`<h2>${esc(x.name)}</h2>${tourStats(x)}${tourTimeline(x)}
-    ${x.pts.length > 1 ? `<button class="btn wide" id="dMap">${t('tourOnMap')}</button><p class="hint">✂ ${t('trimWhere')}</p>` : ''}<button class="btn alt wide" id="dClose">${t('close')}</button><button class="btn alt wide" id="dDel">${t('tourDelete')}</button>`);
+  openDialog(`<h2>${esc(x.name)}</h2>${tourStats(x)}
+    ${x.pts.length > 1 ? `<button class="btn wide" id="dMap">${t('tourOnMap')}</button>` : ''}${tourTimeline(x)}
+    ${x.pts.length > 1 ? `<p class="hint">✂ ${t('trimWhere')}</p>` : ''}<button class="btn alt wide" id="dClose">${t('close')}</button><button class="btn alt wide" id="dDel">${t('tourDelete')}</button>`);
   $('dClose').onclick = closeDialog; bindFlow(tour); bindDelete($('dDel'), tour.id);
   if ($('dMap')) $('dMap').onclick = () => openReplay(tour);
 }
