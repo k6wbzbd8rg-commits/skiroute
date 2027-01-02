@@ -17,7 +17,7 @@ function lawClock(now = Date.now()) {
   const today = `${p.year}-${p.month}-${p.day}`;
   return { today, tomorrow: new Date(Date.parse(today + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10), evening: +p.hour >= 17 };
 }
-const loadLawRegions = () => (lawRegions ? Promise.resolve() : getJSON('data/lawine-regionen-1.json').then((d) => {
+const loadLawRegions = () => (lawRegions ? Promise.resolve() : getJSON('data/lawine-regionen-2.json').then((d) => {
   if (d) lawRegions = { services: d.services, list: d.regions.map((r) => ({ ...r, p: r.p.map((poly) => poly.map((a) => { const o = []; let x = 0, y = 0; for (let i = 0; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; o.push([x / 1e4, y / 1e4]); } return o; })) })) };
 }));
 async function fetchLawDay(day) {

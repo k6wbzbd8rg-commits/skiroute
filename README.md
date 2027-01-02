@@ -20,7 +20,11 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 - **Links:** Gehört die Sportart eines geteilten Links zur anderen App, leitet `openLink` dorthin weiter. Links von vor der Teilung funktionieren so weiter.
 - **Speicher:** Touren, Profil, Freunde und Meldungen sind gemeinsam. Laufende Aufnahme, letzte Route und Kartenebenen hat jede App für sich (`appKey`). Vom iPhone-Home-Bildschirm gestartete Web-Apps haben jeweils einen eigenen Speicher.
 
-- **Neue Tourendaten:** `data/cells.json` ist ein kleiner Auszug aus `data/places.json` (`cell`, `chunks`), damit Karte und Liste vor den Ortsnamen da sind. Kommen Kacheln dazu, beide unter neuem Namen anlegen.
+- **Neue Tourendaten:** `data/cells-2.json` ist ein kleiner Auszug aus `data/places-2.json` (`cell`, `chunks`), damit Karte und Liste vor den Ortsnamen da sind. Kommen Kacheln dazu, beide unter neuem Namen anlegen.
+
+## Skigebiete und Tourenorte nach Land
+
+`gebiete.js` nutzt `data/gebiete-1.json` für Suche, „in der Nähe“, Planer und die Auswahl nach Land (AT, CH, FR, IT, DE, SI, SK, HU, LI). Gebaut und erweitert wird mit `tools/laender` (Anleitung dort). `node tests/laender.cjs` prüft das.
 
 ## Tag- und Nachtmodus
 
@@ -83,7 +87,7 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 ## Lawinenlage und Meldungen
 
-`safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-1.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr. Lawinenprobleme mit Höhe und Hangrichtung kommen je Warndienst aus `<Tag>-<Dienst>.json` am selben Ort, erst wenn eine Lawinenkarte zu sehen ist (meist 2 bis 4 KB, Schweiz 130 KB). Frankreich liefert dort keine Probleme. Sie erklären nur und ändern keine Warnung.
+`safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-2.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr. Lawinenprobleme mit Höhe und Hangrichtung kommen je Warndienst aus `<Tag>-<Dienst>.json` am selben Ort, erst wenn eine Lawinenkarte zu sehen ist (meist 2 bis 4 KB, Schweiz 130 KB). Frankreich liefert dort keine Probleme. Sie erklären nur und ändern keine Warnung.
 
 - **Stufe 1 und 2:** Hinweis, nie „sicher“.
 - **Stufe 3:** deutliche Warnung und Nachfrage vor der Aufnahme. Abraten, wenn schon die Spur 30° oder steiler ist.

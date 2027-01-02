@@ -96,12 +96,12 @@ const decAlt = (a) => { const out = []; let v = 0; for (const d of a) { v += d; 
 const ROUTES = new Map(), LIFTS = new Map();
 let PLACES = null;
 initShut();
-/* Zuerst nur die kleine Übersicht der Kacheln (cells.json, Auszug aus places.json), damit Karte und Liste schnell da sind. Orte, Gipfel und Hütten kommen danach. */
+/* Zuerst nur die kleine Übersicht der Kacheln (cells-2.json, Auszug aus places-2.json), damit Karte und Liste schnell da sind. Orte, Gipfel und Hütten kommen danach. */
 let GRID = null, startPlaces;
-const getPlaces = () => getJSON('data/places.json').then((p) => { PLACES = p || null; if (p) GRID = p; });
+const getPlaces = () => getJSON('data/places-2.json').then((p) => { PLACES = p || null; if (p) GRID = p; });
 let placesReady = new Promise((r) => { startPlaces = r; }).then(getPlaces);
 const loadPlaces = () => (placesReady = getPlaces()); // bei schlechtem Netz noch einmal versuchen
-const gridReady = getJSON('data/cells.json').then((d) => { if (d) { GRID ||= d; return; } startPlaces(); return placesReady; });
+const gridReady = getJSON('data/cells-2.json').then((d) => { if (d) { GRID ||= d; return; } startPlaces(); return placesReady; });
 setTimeout(() => startPlaces(), 5000);
 const CHUNKS = {}, MISSING = new Set(); // MISSING: Kacheln, die wegen schlechtem Netz fehlen
 /* Pisten und Lifte, die es laut Namen nicht mehr gibt */
@@ -138,10 +138,10 @@ function decodeChunk(d) {
 }
 function loadChunk(key) {
   if (key.startsWith('w1_')) return loadWays(key.slice(3)); // zusätzlicher Weg aus der Suche
-  if (/^[ts]1_/.test(key)) return loadTours(key);
-  if (!CHUNKS[key]) CHUNKS[key] = getJSON(key === 'long' ? 'data/long.json' : `data/c_${key}.json`).then((d) => {
-    if (d === undefined) { delete CHUNKS[key]; MISSING.add(key); return false; } // Netzfehler: beim nächsten Mal neu versuchen
-    MISSING.delete(key); if (d) decodeChunk(d); return true;
+  if (/^[ts]\d_/.test(key)) return loadTours(key);
+  if (!CHUNKS[key]) CHUNKS[key] = Promise.all([getJSON(key === 'long' ? 'data/long.json' : `data/c_${key}.json`), GRID?.extra?.includes(key) ? getJSON(`data/z1_${key}.json`) : null]).then(([d, z]) => { // z1: Ergänzungen zum ersten Datenbestand
+    if (d === undefined || z === undefined) { delete CHUNKS[key]; MISSING.add(key); return false; } // Netzfehler: beim nächsten Mal neu versuchen
+    MISSING.delete(key); if (d) decodeChunk(d); if (z) decodeChunk(z); return true;
   });
   return CHUNKS[key];
 }
@@ -290,7 +290,7 @@ let terrainOn = false;
 async function initMap() {
   const got = await fetchStyle(), style = got || FALLBACK_STYLE; baseOk = !!got;
   const v = store.get('sr.view', null), start = okSpot(v?.c) && Number.isFinite(v.z) ? v : { c: [11.2, 47.05], z: 9 };
-  map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: false, transformRequest: offRequest, maxBounds: [[3.5, 42.8], [18.5, 49.2]] });
+  map = new maplibregl.Map({ container: 'map', style, center: start.c, zoom: start.z, maxPitch: 78, attributionControl: false, transformRequest: offRequest, maxBounds: [[3.5, 42.8], [23.5, 50.2]] });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
   map.once('style.load', () => { // nicht auf alle Kacheln der Hintergrundkarte warten
     addLayers(); mapReady = true; applyLayers(); refreshRoutes(); if (!linkOpened) offerDraft();
@@ -314,7 +314,7 @@ function addLayers() {
   map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: 'Terrain: Mapzen/AWS' });
   map.addSource('dem2', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: 'Terrain: Mapzen/AWS' });
   map.addSource('sat', { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 18, attribution: 'Satellit © Esri, Maxar, Earthstar Geographics' });
-  map.addSource('slope', { type: 'raster', tiles: ['pack://s/{z}/{x}/{y}'], tileSize: 256, minzoom: 10, maxzoom: 11, bounds: [4.95, 43.45, 17.05, 48.55] });
+  map.addSource('slope', { type: 'raster', tiles: ['pack://s/{z}/{x}/{y}'], tileSize: 256, minzoom: 10, maxzoom: 11, bounds: [4.95, 43.45, 22.5, 49.8] });
   map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } }, below);
   map.addLayer({ id: 'hill', type: 'hillshade', source: 'dem2', paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#3b3b4f', 'hillshade-highlight-color': '#ffffff' } }, below);
   map.addLayer({ id: 'slope', type: 'raster', source: 'slope', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.55 } }, below);
@@ -378,6 +378,7 @@ let refreshNo = 0, pending = false; // pending: Touren für den Ausschnitt werde
 addEventListener('online', async () => { baseTry = 0; reviveBase(); loadLaw(true).then(lawCheck); if (openNow) openNow.at = 0; reloadSlope(); startPlaces(); if (!PLACES) await loadPlaces(); refreshRoutes(); });
 async function refreshRoutes() {
   if (!mapReady) return;
+  if (!GEB && !gebBusy) loadGeb().then((ok) => { if (ok && mode === 'map' && !selected) renderSheet(); });
   if (!GRID) { await gridReady; if (!GRID) await loadPlaces(); if (!GRID) { if (mode === 'map' && !selected) renderSheet(); return; } }
   const no = ++refreshNo;
   const z = map.getZoom(), b = map.getBounds();
@@ -487,7 +488,7 @@ function renderSheet() {
   const bindRetry = () => { if ($('sRetry')) $('sRetry').onclick = () => { toast(t('shareLoading')); refreshRoutes().then(hideToast); }; };
   if (z < 8 || !lastList.length) {
     body.innerHTML = `<div class="stack"><h2>${t('whereTo')}</h2>${retry}${z < 8 ? '' : lawForList(focus ? focus.c : map.getCenter().toArray())}${gap || (pending && z >= 8) || (mapReady && !GRID) ? '' : `<p class="mut">${t(z < 8 ? 'whereHint' : 'noRoutesHere')}</p>`}
-      <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${z < 8 ? '' : tourKindBar()}${nearAreas(focus ? focus.c : z >= 8 ? map.getCenter().toArray() : me)}${planTeaser()}</div>`;
+      <div class="row"><button class="btn" id="sLoc">${t('useLocation')}</button><button class="btn alt" id="sSearch">${t('searchPlace')}</button></div>${z < 8 ? '' : tourKindBar()}${landBtn()}${nearAreas(focus ? focus.c : z >= 8 ? map.getCenter().toArray() : me)}${planTeaser()}</div>`;
     bindAreas(body); bindTeaser(); bindTourKind(body); bindRetry();
     $('sLoc').onclick = () => locate(true); $('sSearch').onclick = () => { $('q').focus(); };
     return;
@@ -507,7 +508,7 @@ function renderSheet() {
     <div class="row between"><h2>${head}</h2></div>${retry}
     ${openForList()}
     ${lawForList(c)}
-    ${planTeaser()}
+    ${planTeaser()}${landBtn()}
     <p class="hint">${t(area === 'ski' ? 'forYouSki' : 'forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>${!nFit && !showAll && shown.length ? `<p class="warn">${t('onlyNext')}</p>` : ''}
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
     ${timeBar()}
@@ -520,13 +521,13 @@ function renderSheet() {
   terrList(shown.map((x) => x.r));
 }
 
-/* Kein Skigebiet am Ort, etwa in München: die nächsten großen Gebiete mit Entfernung (Luftlinie) */
+/* Kein Skigebiet am Ort, etwa in München: die nächsten Gebiete mit Entfernung (Luftlinie) */
 function nearAreas(c) {
-  if (area !== 'ski' || !c) return '';
-  const l = SKI_AREAS.map((a, i) => ({ a, i, d: hav(c, a[1]) })).filter((x) => x.d < 250000).sort((x, y) => x.d - y.d).slice(0, 5); if (!l.length) return '';
-  return `<h3>${t('nearAreas')}</h3><div class="list">${l.map((x) => `<button class="ritem" data-sa="${x.i}"><span class="txt"><b>${esc(x.a[0])}</b><span class="meta">${t('away', { d: fmtDist(x.d) })}</span></span></button>`).join('')}</div>`;
+  if (!c) return '';
+  const l = gebNear(c); if (!l.length) return '';
+  return `<h3>${t(area === 'ski' ? 'nearAreas' : 'nearTours')}</h3><div class="list">${l.map(({ x, d }) => `<button class="ritem" data-sa="${gebList().indexOf(x)}"><span class="txt"><b>${esc(x[0])}</b><span class="meta">${landFlag(x[3])} ${t('away', { d: fmtDist(d) })} · ${esc(gebSub(x).split(' · ')[0])}</span></span></button>`).join('')}</div>`;
 }
-function bindAreas(body) { body.querySelectorAll('[data-sa]').forEach((b) => (b.onclick = () => { const a = SKI_AREAS[+b.dataset.sa]; goTo(a[0], a[1]); })); }
+function bindAreas(body) { body.querySelectorAll('[data-sa]').forEach((b) => (b.onclick = () => { const a = gebList()[+b.dataset.sa]; if (a) goTo(a[0], [a[1], a[2]]); })); bindLandBtn(); }
 
 function setSel(r) {
   planMarks(r); if (!mapReady) return;
@@ -634,7 +635,7 @@ function localResults(q) {
     return hit.sort((a, b) => a[0] - b[0]).slice(0, max).map((x) => x[1]); // sort ist stabil: hohe Gipfel bleiben vorn
   };
   const kinds = AREAS[area].kinds, spot = (type) => ([lon, lat, name, ele]) => ({ type, c: [lon, lat], name, sub: `${t(type)}${ele ? ` · ${fmtN(ele)} m` : ''}` });
-  const ski = area === 'ski' ? SKI_AREAS.filter((a) => [a[0], ...a[2].map((x) => x[0])].some((x) => norm(x).startsWith(n))).slice(0, 2).map(([name, c, st]) => ({ type: 'place', c, name, sub: [...new Set(st.map((x) => x[0]))].slice(0, 5).join(', ') })) : [];
+  const ski = gebSearch(n);
   return [...ski, ...best(PLACES.huts, 2, 4).map(spot('hut')), ...best(PLACES.peaks, 2, 4).map(spot('peak')),
     ...best(PLACES.routes.filter((r) => kinds.includes(r[1])), 0, 4).map(([name, , lon, lat, id, key]) => ({ type: 'route', c: [lon, lat], name, id, key, sub: t('area_' + area) }))];
 }
@@ -642,7 +643,7 @@ let lastGeo = [], geoBad = false;
 async function geocode(q, quiet) {
   const my = ++qSeq; lastGeo = []; geoBad = false;
   try {
-    const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=${lang}&viewbox=4.9,48.6,17.1,43.4&bounded=1&q=${encodeURIComponent(q)}`;
+    const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=${lang}&viewbox=4.9,49.7,22.7,43.4&bounded=1&q=${encodeURIComponent(q)}`;
     const r = await fetch(u, { headers: { Accept: 'application/json' }, ...slow(9000) });
     if (my !== qSeq) return; if (!r.ok) throw r.status;
     const js = await r.json();
@@ -680,7 +681,7 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#topbar
 
 /* ---------- Standort ---------- */
 let me = null, meMarker = null, lastPos = null, lastPosAt = 0;
-const inAlps = (c) => c[0] > 3.6 && c[0] < 18.4 && c[1] > 42.9 && c[1] < 49.1;
+const inAlps = (c) => c[0] > 3.6 && c[1] > 42.9 && ((c[0] < 18.4 && c[1] < 49.1) || (c[0] > 16 && c[0] < 22.7 && c[1] > 45.7 && c[1] < 49.7)); // Alpen, dazu Slowakei und Ungarn;
 function showMe(c, acc) {
   me = c; if (acc <= 100) { lastPos = { c, acc: Math.round(acc), t: Date.now() }; if (Date.now() - lastPosAt > 60000) { lastPosAt = Date.now(); store.set('sr.lastPos', lastPos); } } // für den Notruf, bleibt auf dem Handy
   if (!map) return;

@@ -26,7 +26,7 @@ const GR = { novice: 1, easy: 1, intermediate: 2, advanced: 3, expert: 3, freeri
 const inBox = (b) => !BOX || !(b[2] < BOX[0] || b[0] > BOX[2] || b[3] < BOX[1] || b[1] > BOX[3]);
 const LINES = [], LIFTS = [], seen = new Set();
 const addLine = (src, ll, al, k, g) => { if (ll.length > 1) LINES.push({ src, ll, al: al || ll.map((p) => elev(...p)), k, g }); };
-const files = fs.readdirSync(DATA).filter((f) => /^(c_|long)/.test(f)).map((f) => join(DATA, f));
+const files = fs.readdirSync(DATA).filter((f) => /^(c_|z1_|long)/.test(f)).map((f) => join(DATA, f));
 for (const f of fs.existsSync(join(W, 'extra')) ? fs.readdirSync(join(W, 'extra')) : []) files.push(join(W, 'extra', f));
 for (const f of files) {
   const d = json(f);
@@ -87,7 +87,7 @@ for (const [li, L] of LINES.entries()) for (const i of [L.a, L.b]) {
 if (!PART) console.error('Linien', LINES.length, 'Punkte', N);
 
 /* ---------- Ziele: Gipfel und Bergstationen ---------- */
-const PL = json(join(DATA, 'places.json')), TG = [];
+const PL = json(join(DATA, 'places-2.json')), TG = [];
 for (const [lon, lat, n, e] of PL.peaks) {
   if (!inBox([lon, lat, lon, lat])) continue;
   let b = -1, bm = 1e9; const ze = e || elev(lon, lat);

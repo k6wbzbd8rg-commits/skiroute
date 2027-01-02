@@ -45,7 +45,7 @@ const offKeep = (c) => [...offMapTiles(c).map((p) => `${OFF_HOST}planet/${p.join
 /* Eigene Dateien: Pisten, Touren, Wege, Hangneigung und Höhen */
 async function offOwn(c) {
   await gridReady; await loadTourIndex(); const b = offBox(c, OFF_KM), keys = keysFor(...b);
-  const sets = ['places', 'cells', 'long', 't1_index', 's1_index', 'w1_index', 'lawine-regionen-1', ...keys.flatMap((k) => ['c_' + k, 'w1_' + k, ...TOUR_SETS.map((s) => s + '_' + k).filter((x) => tourKeys.has(x))])];
+  const sets = ['places', 'cells', 'long', 't1_index', 's1_index', 'w1_index', 'lawine-regionen-2', ...keys.flatMap((k) => ['c_' + k, 'w1_' + k, ...TOUR_SETS.map((s) => s + '_' + k).filter((x) => tourKeys.has(x))])];
   return [...sets.map((n) => `data/${n}.json`), 'tiles/base.wasm', ...offTiles(b, 8).flatMap(([, x, y]) => [`tiles/${x}_${y}.wasm`, `tiles/dem_${x}_${y}.wasm`])].map((u) => new URL(u, document.baseURI).href);
 }
 
