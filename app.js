@@ -396,7 +396,7 @@ async function refreshRoutes() {
     if (area === 'skitour' && tourKind !== 'all' && !!r.piste !== (tourKind === 'piste')) continue;
     const fit = fitOf(r) || 'fit';
     const st = area === 'ski' ? openSt('run', r.id) : null; // null: für diese Gegend gibt es keine Meldungen
-    const dim = st ? st === 'unknown' : showAll ? false : fit === 'hard';
+    const dim = st ? st === 'unknown' : !timeOk(r) || (showAll ? false : fit === 'hard');
     feats.push(lineF(r.ll, { id: r.id, col: area === 'ski' ? PISTE_COL[r.grade] : (fit === 'hard' ? '#6b7280' : GRADE_COL[r.grade]), dim, st }));
     for (const x of r.extra) feats.push(lineF(x, { id: r.id, col: (area === 'ski' ? PISTE_COL : GRADE_COL)[r.grade], dim, st }));
     if (inList(r) && !r.area) list.push(r);
@@ -500,7 +500,7 @@ function renderSheet() {
   const shut = (x) => (area === 'ski' && openSt('run', x.r.id) === 'closed' ? 1 : 0);
   const want = focus ? norm(focus.name) : '', named = (x) => (want.length > 3 && norm(title(x.r)).includes(want) ? 0 : 1); // nach der Suche zuerst, was so heißt
   list.sort((a, b) => shut(a) - shut(b) || named(a) - named(b) || order[a.f] - order[b.f] || (b.r.name ? 1 : 0) - (a.r.name ? 1 : 0) || a.d - b.d);
-  list = onePerName(onePerGroup(list));
+  list = onePerName(onePerGroup(list.filter((x) => timeOk(x.r))));
   const nFit = list.filter((x) => x.f === 'fit').length;
   const shown = (showAll ? list : list.filter((x) => x.f !== 'hard')).slice(0, 80);
   const head = focus ? t(area === 'ski' ? 'runsAround' : 'toursAround', { n: fmtN(list.length), p: esc(focus.name) }) : t(area === 'ski' ? 'runsHere' : 'toursHere', { n: fmtN(list.length) });
@@ -511,10 +511,11 @@ function renderSheet() {
     ${planTeaser()}
     <p class="hint">${t(area === 'ski' ? 'forYouSki' : 'forYou', { l: t('level' + levelOf()), n: fmtN(nFit) })}</p>${!nFit && !showAll && shown.length ? `<p class="warn">${t('onlyNext')}</p>` : ''}
     <div class="seg"><button data-all="0" aria-pressed="${!showAll}">${t('onlyFitting')}</button><button data-all="1" aria-pressed="${showAll}">${t('showAll')}</button></div>
+    ${timeBar()}
     ${tourKindBar()}
-    <div class="list">${shown.map(({ r, d, more, same }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${sizeOf(r)}${r.noAlt || r.circuit ? '' : ' · ' + (twoWay(r) ? t('inTotal', { t: fmtDur(totalH(r) * 3600000) }) : fmtDur(expectedH(r) * 3600000))}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${same ? ` <span class="tag">${t('moreParts', { n: same })}</span>` : ''}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t('noneFitting')}</p>`}</div>${list.length ? '' : nearAreas(c)}
+    <div class="list">${shown.map(({ r, d, more, same }) => `<button class="ritem" data-id="${r.id}">${gradeBadge(r)}<span class="txt"><b>${esc(title(r))}</b><span class="meta">${sizeOf(r)}${r.noAlt || r.circuit ? '' : ' · ' + (twoWay(r) ? t('inTotal', { t: fmtDur(totalH(r) * 3600000) }) : fmtDur(expectedH(r) * 3600000))}${focus ? ' · ' + t('away', { d: fmtDist(d) }) : ''}</span><br>${fitTag(r)}${same ? ` <span class="tag">${t('moreParts', { n: same })}</span>` : ''}${tourTag({ r, more })}${shutTag(r)}${openTag(r)}</span></button>`).join('') || `<p class="empty">${t(area !== 'ski' && listTime !== 'all' ? 'timeNone' : 'noneFitting')}</p>`}</div>${list.length ? '' : nearAreas(c)}
     <p class="hint">${t('dataNote')}</p></div>`;
-  bindTeaser(); bindTourKind(body); bindRetry();
+  bindTeaser(); bindTourKind(body); bindTime(body); bindRetry();
   bindAreas(body); body.querySelectorAll('[data-all]').forEach((b) => (b.onclick = () => { showAll = b.dataset.all === '1'; refreshRoutes(); renderSheet(); }));
   body.querySelectorAll('.ritem').forEach((b) => (b.onclick = () => openRoute(b.dataset.id)));
   terrList(shown.map((x) => x.r));

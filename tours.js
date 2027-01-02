@@ -34,7 +34,7 @@ function tourExtras(rt, r) {
 const isBuilt = (r) => !!r?.grp;
 /* Was in Liste und Vorschläge gehört. Auf der Karte bleibt alles: Stücke ohne Namen, flache Verbindungen, grob gezeichnete Linien mit unmöglicher Steilheit */
 const SNOW_SHUT = new Set(['r19783226', 'r19727788']); // Lötschental: laut Beschreibung gesperrt oder seit dem Bergsturz nicht erreichbar, Stand 26.12.2026
-const inList = (r) => !TOUR_HIDE.has(r.id) && !SNOW_SHUT.has(r.id) && !(r.kind === 's' && !isBuilt(r) && r.gain < 100) && !(r.kind === 's' && !r.ch && r.steep > 55) && !(r.kind === 'n' && !r.name && r.len < 1000);
+const inList = (r) => !TOUR_HIDE.has(r.id) && !SNOW_SHUT.has(r.id) && !(r.kind === 's' && !isBuilt(r) && r.gain < (r.name || r.ref || (r.from && r.to) ? 100 : 300)) && !(r.kind === 's' && !r.ch && r.steep > 55) && !(r.kind === 'n' && !r.name && r.len < 1000);
 /* Aufsteigen auf Pisten ist in Italien verboten, wenn das Skigebiet es nicht ausdrücklich erlaubt: nicht von selbst vorschlagen */
 const canSuggest = (r) => inList(r) && !(r.piste && r.cc === 'IT') && !r.hand;
 const mainColor = (r) => { const m = r.mix.slice(1, 5), i = m.indexOf(Math.max(...m)); return i + 1; };
@@ -63,6 +63,12 @@ function tourKindBar() {
 function bindTourKind(body) {
   body.querySelectorAll('[data-kind]').forEach((b) => (b.onclick = () => { tourKind = b.dataset.kind; refreshRoutes(); renderSheet(); }));
 }
+/* Liste nach Zeit: gesamte Dauer mit Abfahrt oder Rückweg, im eigenen Tempo. Touren ohne Höhenangabe haben keine Zeit und fallen heraus, sobald eine gewählt ist. */
+const TIMES = { all: [0, Infinity], t2: [0, 2], t4: [2, 4], t9: [4, Infinity] };
+let listTime = 'all';
+const timeOk = (r) => { if (area === 'ski' || listTime === 'all') return true; if (r.noAlt) return false; const h = totalH(r), [a, b] = TIMES[listTime]; return h > a && h <= b; };
+const timeBar = () => (area === 'ski' ? '' : `<h3>${t('timeAsk')}</h3><div class="seg" role="group" aria-label="${t('timeAsk')}">${Object.keys(TIMES).map((k) => `<button data-time="${k}" aria-pressed="${listTime === k}">${t('time_' + k)}</button>`).join('')}</div>`);
+function bindTime(body) { body.querySelectorAll('[data-time]').forEach((b) => (b.onclick = () => { listTime = b.dataset.time; refreshRoutes(); renderSheet(); })); }
 /* In der Einzelansicht: andere Wege auf denselben Gipfel und was auf der Piste gilt */
 function tourInfo(r) {
   if (!isBuilt(r)) return '';
