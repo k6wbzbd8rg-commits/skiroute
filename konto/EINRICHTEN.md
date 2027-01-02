@@ -11,6 +11,7 @@ Bis alles fertig ist, zeigt die App keine Anmeldung, und niemand merkt etwas.
 2. Klick auf **New project**. Name: `skiroute`. Region: **Frankfurt (EU)**. Das Datenbank-Passwort notierst du dir an einem sicheren Ort. Gib es niemandem, auch nicht mir.
 3. Warte, bis das Projekt fertig ist, und öffne links den **SQL Editor**.
 4. Füge den ganzen Inhalt von [datenbank.sql](datenbank.sql) ein und klick auf **Run**. Es soll „Success“ erscheinen.
+5. Mach dasselbe danach mit [abo.sql](abo.sql). Damit zählt die App die ersten 1.000 Nutzer, die alles dauerhaft kostenlos bekommen.
 
 ## 2. E-Mail-Versand anlegen (Brevo)
 

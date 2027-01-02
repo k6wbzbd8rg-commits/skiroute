@@ -171,6 +171,17 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 
 `account.js` bietet Anmeldung per E-Mail-Code und sichert Touren, Profil und Meldungen online (Supabase). Ohne Anmeldung bleibt alles auf dem Gerät. Solange `config.js` nicht ausgefüllt ist, erscheint keine Anmeldung. Einrichtung: [konto/EINRICHTEN.md](konto/EINRICHTEN.md).
 
+## Abo und Gratis-Plätze
+
+`abo.js` zeigt die Gratis-Plätze und später das Abo, `konto/abo.sql` zählt. Preise, Freimenge und Schalter stehen in `config.js` unter `abo`.
+
+- **Die ersten 1.000:** Einen Platz bekommt, wer ein Konto und darin eine echte aufgenommene Tour hat. Die Nummer vergibt die Datenbank, sie gilt für beide Apps und dauerhaft. Ein gelöschtes Konto macht keinen Platz frei.
+- **Wann etwas gesperrt ist:** Nur wenn alle Plätze vergeben sind, `verkauf` an ist und es `aboBuy(app, 'jahr' | 'monat')` gibt. Bei unbekanntem Stand bleibt alles offen.
+- **Mit Abo:** mehr als zwei persönliche Routen im Monat, Runden für zwei Gruppen, PDF. Sicherheit (Lawinenlage, Warnungen, Notruf, Karte ohne Netz) wird nie gesperrt.
+- **Fehlt noch:** das Bezahlen. `aboBuy` muss den Kauf bei Apple oder Google starten, und ein Server muss ihn prüfen und in `subs` eintragen. Die App selbst darf dort nicht schreiben.
+- **Warum Jahr und nicht November bis April:** Ein Jahresabo verlängert sich wieder zu Beginn der nächsten Saison, ein Halbjahresabo mitten im Sommer.
+- Die Freimenge zählt das Gerät, sie lässt sich also umgehen.
+
 ## Online stellen
 
 Cloudflare Workers liefert beide Apps im Gratis-Tarif aus, eingestellt in `wrangler.jsonc`. Jede Änderung auf `main` baut Cloudflare selbst (`npx wrangler deploy`). `tools/bauen.mjs` legt dabei in `dist/` nur ab, was öffentlich sein darf. `tests`, `tools`, `handy`, `konto` und Markdown-Dateien bleiben draußen.

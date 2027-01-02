@@ -117,7 +117,7 @@ function drawPlanDialog() {
     const v = ask(); b.disabled = true; b.textContent = t('searching'); if (!(await geocode(v)) || !$('pPlace') || ask() !== v) return;
     const l = own(v); sug = [...lastGeo.filter((g) => !l.some((x) => norm(x.name) === norm(g.name) && hav(x.c, g.c) < 6000)).slice(0, 5), ...l]; drawSug(v, true);
   };
-  $('pGo').onclick = () => { if (!q.place) return toast(t('planNeedPlace')); q.seed = 1; runPlan(); };
+  $('pGo').onclick = () => { if (!q.place) return toast(t('planNeedPlace')); if ((q.two && m === 'ski' && !aboExtra()) || !aboRoute()) return; q.seed = 1; runPlan(); };
 }
 
 /* ---------- Daten für die Rechnung ---------- */
@@ -193,7 +193,7 @@ async function runPlan(old = null) { // old: bisherige Route, wenn eine andere g
   if (!rt) { drawPlanDialog(); return toast(t(msg), 7000); }
   if (same) setTimeout(() => toast(t('planOnlyOne'), 6000), 100);
   else if (q.start !== first && q.area === 'ski') { const nm = (id) => { const s = q.starts.find((x) => x.id === id); return s?.sub || !s?.town ? s?.name || '' : s.town; }; setTimeout(() => toast(t('planOtherStart', { a: nm(first), b: nm(q.start) }), 8000), 100); }
-  closeDialog();
+  closeDialog(); if (!old) aboCount();
   focus = { name: q.place.name, c: q.place.c };
   savePlan(rt);
   showPlan(rt);
@@ -457,7 +457,7 @@ function renderPlan() {
   $('dNav').onclick = () => { if (startNav(r)) recheck(r); };
   $('d3d').onclick = () => { if (!terrainOn) setTerrain(true); fitRoute(r, { pitch: 65, bearing: -20, maxZoom: 13.5, duration: 1600 }); };
   bindGpx(r);
-  $('pPdf').onclick = () => planPdf(r).catch((e) => { console.error(e); toast(t('planPdfErr')); });
+  $('pPdf').onclick = () => aboExtra() && planPdf(r).catch((e) => { console.error(e); toast(t('planPdfErr')); });
   $('pEdit').onclick = () => { ensureQ(r); planDialog(); };
   $('pAgain').onclick = () => { ensureQ(r); planQ.seed++; runPlan(r); };
   requestAnimationFrame(() => profileChart($('prof'), $('profInfo'), r));
