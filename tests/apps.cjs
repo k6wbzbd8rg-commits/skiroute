@@ -38,11 +38,11 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
 
   { // Neue Nutzer
     const { page, ctx } = await open(base);
-    check('SkiRoute: Ski und Wandern', (await chips(page)) === 'ski,wandern', await chips(page));
+    check('SkiRoute: nur Ski und Snowboard', (await chips(page)) === 'ski', await chips(page));
     check('SkiRoute: Begrüßung', (await page.textContent('#dlgBody h2')).includes('SkiRoute')); await shot(page, 'start-ski');
     await page.click('#dlgBody [data-a="ski"]'); await page.click('#dlgBody [data-l="2"]'); await page.click('#oLater'); await ready(page);
     await Promise.all([page.waitForURL(tour), page.click('#areas [data-app]')]);
-    check('GipfelRoute: Skitour, Trail, Schneeschuh, Klettern', (await chips(page)) === 'skitour,trail,schneeschuh,klettern', await chips(page));
+    check('GipfelRoute: Skitour, Wandern, Trail, Schneeschuh, Klettern', (await chips(page)) === 'skitour,wandern,trail,schneeschuh,klettern', await chips(page));
     check('GipfelRoute: eigene Begrüßung, fragt nach eigenem Können', (await page.textContent('#dlgBody h2')).includes('GipfelRoute') && await page.title().then((x) => x.startsWith('GipfelRoute'))); await shot(page, 'start-tour');
     await page.click('#dlgBody [data-a="skitour"]'); await page.click('#dlgBody [data-l="3"]'); await page.click('#oLater'); await ready(page);
     check('Skitouren auf der Karte, Hangneigung an', await page.evaluate(() => lastList.every((r) => r.kind === 's') && map.getLayoutProperty('slope', 'visibility') === 'visible'));
@@ -57,17 +57,26 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     await Promise.all([page.waitForURL(tour), page.click('#sGo')]); await ready(page);
     check('Kein zweites Einrichten, Sportart und Können übernommen', await page.evaluate(() => $('dlg').hidden && area === 'skitour' && levelOf() === 3 && profile.name === 'Alt')); await shot(page, 'karte-tour');
     await page.click('#tabs [data-t="log"]');
-    check('Logbuch: eigene Touren und Verweis auf die anderen', (await page.locator('#pLog [data-t]').count()) === 2 && (await page.textContent('#lOther')).includes('SkiRoute: 1')); await shot(page, 'logbuch-tour');
-    await Promise.all([page.waitForURL(base), page.click('#lOther')]); await ready(page);
+    check('Logbuch: eigene Touren und Verweis auf die anderen', (await page.locator('#pLog .list').first().locator('[data-t]').count()) === 2 && (await page.textContent('#pLog details summary')).includes('SkiRoute: 1')); await shot(page, 'logbuch-tour');
+    await Promise.all([page.waitForURL(base), page.click('#pLog details summary').then(() => page.click('#lOther'))]); await ready(page);
     check('Hinweis kommt nur einmal', await page.evaluate(() => $('dlg').hidden)); await shot(page, 'karte-ski');
-    await page.click('#tabs [data-t="log"]'); check('Skitag steht in SkiRoute', (await page.locator('#pLog [data-t]').count()) === 1 && await page.evaluate(() => store.get('sr.tours', []).length === 3));
-    await page.click('#tabs [data-t="profile"]'); check('Profil: nur eigene Sportarten, Karte der anderen App', (await page.locator('#pProfile .lvl').count()) === 2 && (await page.textContent('#pProfile')).includes('GipfelRoute')); await page.locator('#oGo').scrollIntoViewIfNeeded(); await shot(page, 'profil-ski');
+    await page.click('#tabs [data-t="log"]'); check('Skitag steht in SkiRoute', (await page.locator('#pLog .list').first().locator('[data-t]').count()) === 1 && await page.evaluate(() => store.get('sr.tours', []).length === 3));
+    await page.click('#tabs [data-t="profile"]'); check('Profil: nur eigene Sportarten, Karte der anderen App', (await page.locator('#pProfile .lvl').count()) === 1 && (await page.textContent('#pProfile')).includes('GipfelRoute')); await page.locator('#oGo').scrollIntoViewIfNeeded(); await shot(page, 'profil-ski');
     // beide Apps gleichzeitig offen
     const p2 = await ctx.newPage(); await p2.goto(tour); await ready(p2);
     await p2.evaluate(() => { profile.levels.trail = 4; saveProfile(); }); await page.waitForFunction(() => profile.levels.trail === 4, null, { timeout: 5000 });
     await page.evaluate(() => { profile.name = 'Neu'; saveProfile(); });
     check('Gleichzeitig offen: keine App überschreibt die andere', await p2.waitForFunction(() => { const p = store.get('sr.profile'); return p.levels.trail === 4 && p.name === 'Neu' && profile.name === 'Neu'; }, null, { timeout: 5000 }).then(() => true, () => false));
     await ctx.close();
+  }
+  { // Wandern gehörte bis Dezember 2026 zu SkiRoute
+    const { page, ctx } = await open(base, { 'sr.profile': { onboarded: true, area: 'wandern', levels: { wandern: 3 }, apps: { ski: { on: true, area: 'wandern' } } }, 'sr.tours': [mk('w1', 'wandern')] });
+    await ready(page); check('Wanderer: Hinweis auf den Umzug', (await page.textContent('#dlgBody')).includes('GipfelRoute') && await page.evaluate(() => area === 'ski')); await shot(page, 'umzug'); await page.click('#sStay');
+    await page.reload(); await ready(page); check('Umzugshinweis kommt nur einmal', await page.evaluate(() => $('dlg').hidden));
+    await page.click('#tabs [data-t="log"]'); await page.click('#pLog details summary'); await shot(page, 'logbuch-ski'); await page.click('#pLog details [data-t]'); check('Alte Wanderung lässt sich in SkiRoute weiter öffnen', (await page.textContent('#dlgBody')).includes('Test wandern')); await page.click('#dClose');
+    await page.evaluate(() => { profile.walkSeen = false; saveProfile(); }); await page.reload(); await Promise.all([page.waitForURL(tour), page.click('#sGo')]); await ready(page);
+    check('In GipfelRoute gleich beim Wandern, Können bleibt', await page.evaluate(() => $('dlg').hidden && area === 'wandern' && levelOf() === 3 && lastList.every((r) => r.kind === 'w')));
+    await page.click('#tabs [data-t="log"]'); check('Wanderung steht dort im Logbuch', (await page.locator('#pLog .list').first().locator('[data-t]').count()) === 1); await ctx.close();
   }
   { // Abgebrochene Aufnahmen kommen sich nicht in die Quere
     const pts = [[10.3, 46.98], [10.31, 46.99]].map((c, i) => ({ c, t: Date.now() - 6e4 + i * 3e4, a: 1500 }));
@@ -85,8 +94,8 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     check('Neue Links zeigen auf die richtige App', await p2.evaluate(() => routeLink(selected).startsWith('https://skiroute.skiroute.workers.dev/touren/#s=')) && await page.evaluate(() => linkUrl(['x']).startsWith('https://skiroute.skiroute.workers.dev/#s=')));
     const p3 = await ctx.newPage(); await p3.goto(base); await ready(p3);
     const walk = await p3.evaluate(() => { const r = [...ROUTES.values()].find((x) => x.kind === 'w' && x.ll.length > 20); const pack = (a) => '#s=' + packLink(['w', a, 'Test', ...r.ll[0], {}, '', 500, 2, 0]) + '.' + packNums(packLine(r.ll, r.alts)); return { trail: pack('trail'), wandern: pack('wandern') }; }).catch(() => null);
-    if (walk) for (const [a, url] of [['trail', tour], ['wandern', base]]) {
-      const p = await ctx.newPage(); await p.goto((a === 'trail' ? base : tour) + walk[a]); await p.waitForURL(url); await p.waitForFunction((x) => typeof selected !== 'undefined' && selected?.plan === 'walk' && area === x, a, { timeout: 60000 }); check(`Runde (${a}) landet in der richtigen App`, true); await p.close();
+    if (walk) for (const [a, url] of [['trail', tour], ['wandern', tour]]) {
+      const p = await ctx.newPage(); await p.goto(base + walk[a]); await p.waitForURL(url); await p.waitForFunction((x) => typeof selected !== 'undefined' && selected?.plan === 'walk' && area === x, a, { timeout: 60000 }); check(`Runde (${a}) landet in der richtigen App`, true); await p.close();
     } else check('Wanderung zum Testen gefunden', false);
     const p4 = await ctx.newPage(); await p4.goto(tour + walk.trail.replace('#s=', '#s=kaputt')); await p4.waitForSelector('#toast:not([hidden])'); check('Kaputter Link: Meldung statt Schleife', p4.url() === tour);
     await ctx.close();
