@@ -60,7 +60,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
     check('Logbuch: eigene Touren und Verweis auf die anderen', (await page.locator('#pLog .list').first().locator('[data-t]').count()) === 2 && (await page.textContent('#pLog details summary')).includes('SkiRoute: 1')); await shot(page, 'logbuch-tour');
     await Promise.all([page.waitForURL(base), page.click('#pLog details summary').then(() => page.click('#lOther'))]); await ready(page);
     check('Hinweis kommt nur einmal', await page.evaluate(() => $('dlg').hidden)); await shot(page, 'karte-ski');
-    await page.click('#tabs [data-t="log"]'); check('Skitag steht in SkiRoute', (await page.locator('#pLog .list').first().locator('[data-t]').count()) === 1 && await page.evaluate(() => store.get('sr.tours', []).length === 3));
+    await page.click('#tabs [data-t="log"]'); check('Skitag steht in SkiRoute', (await page.locator('#pLog .list:has([data-t])').first().locator('[data-t]').count()) === 1 && await page.evaluate(() => store.get('sr.tours', []).length === 3));
     await page.click('#tabs [data-t="profile"]'); check('Profil: nur eigene Sportarten, Karte der anderen App', (await page.locator('#pProfile .lvl').count()) === 1 && (await page.textContent('#pProfile')).includes('GipfelRoute')); await page.locator('#oGo').scrollIntoViewIfNeeded(); await shot(page, 'profil-ski');
     // beide Apps gleichzeitig offen
     const p2 = await ctx.newPage(); await p2.goto(tour); await ready(p2);
