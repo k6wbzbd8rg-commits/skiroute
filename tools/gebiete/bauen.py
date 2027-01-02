@@ -1,4 +1,4 @@
-"""Baut data/gebiete-1.json: welches Skigebiet gehört zu welchem Kartenquadrat (0,01°)?
+"""Baut data/skigebiete-1.json: welches Skigebiet gehört zu welchem Kartenquadrat (0,01°)?
 Aufruf im Hauptordner: python3 tools/gebiete/bauen.py index.json   (index.json von https://liftradar.eu/json/index.json, CC BY 4.0)
 Pisten und Lifte aus data/c_*.json, die sich berühren, bilden ein Netz. Jeder Teil davon gehört zum nächsten
 Skigebiet, dessen Punkt an diesem Netz liegt. Netze ohne eigenen Punkt gehen an das Gebiet direkt daneben."""
@@ -80,6 +80,6 @@ used = sorted({c.most_common(1)[0][0] for c in cells.values()}, key=lambda i: id
 rows = defaultdict(list)
 for (x, y), c in sorted(cells.items(), key=lambda t: (t[0][1], t[0][0])): rows[y] += [x, pos[c.most_common(1)[0][0]]]
 out = {'q': 'LiftRadar (liftradar.eu), CC BY 4.0; OpenStreetMap, ODbL', 'r': [[idx[i]['id'], idx[i]['name'], idx[i]['country'].upper()] for i in used], 'c': rows}
-json.dump(out, open('data/gebiete-1.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+json.dump(out, open('data/skigebiete-1.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 print(len(used), 'Gebiete,', len(cells), 'Quadrate, Lifte ohne Gebiet:', lost, 'von', sum(w[0] for w in ways.values()))
 print('Größte ohne Gebiet:', sorted(left, reverse=True)[:25])

@@ -1,12 +1,12 @@
-/* Baut data/lawine-regionen-1.json aus den offiziellen Regionen der europäischen Lawinenwarndienste (CC0).
+/* Baut data/lawine-regionen-2.json aus den offiziellen Regionen der europäischen Lawinenwarndienste (CC0).
    git clone --depth 1 https://gitlab.com/eaws/eaws-regions.git && node tools/lawine-regionen.mjs eaws-regions
    Bei neuen Daten die Nummer im Dateinamen erhöhen (auch in safety.js), weil die App data/ dauerhaft speichert. */
 import fs from 'node:fs';
 import path from 'node:path';
 
-const src = path.join(process.argv[2], 'public'), OUT = new URL('../data/lawine-regionen-1.json', import.meta.url);
-const SERVICES = ['AT-02', 'AT-03', 'AT-04', 'AT-05', 'AT-06', 'AT-07', 'AT-08', 'CH', 'DE-BY', 'FR', 'IT-21', 'IT-23', 'IT-25', 'IT-25-SO-LI', 'IT-32-BZ', 'IT-32-TN', 'IT-34', 'IT-36', 'SI'];
-const ALPS = [4.9, 43.4, 17.1, 48.6], TOL = 0.0008; // etwa 80 m; die App sucht mit 300 m Zugabe
+const src = path.join(process.argv[2], 'public'), OUT = new URL('../data/lawine-regionen-2.json', import.meta.url);
+const SERVICES = ['AT-02', 'AT-03', 'AT-04', 'AT-05', 'AT-06', 'AT-07', 'AT-08', 'CH', 'DE-BY', 'FR', 'IT-21', 'IT-23', 'IT-25', 'IT-25-SO-LI', 'IT-32-BZ', 'IT-32-TN', 'IT-34', 'IT-36', 'SI', 'SK'];
+const ALPS = [4.9, 43.4, 22.7, 49.7], TOL = 0.0008; // etwa 80 m; die App sucht mit 300 m Zugabe
 const read = (f) => JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'));
 const today = new Date().toISOString().slice(0, 10);
 
