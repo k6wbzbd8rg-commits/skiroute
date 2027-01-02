@@ -93,6 +93,18 @@ Tempo zählt in der Rangliste absichtlich nicht, simulierte Touren auch nicht.
 - **Meldungen prüfen:** im Supabase-Dashboard in der Tabelle `reports`. `nick` ist der gemeldete Name, `whom` das Konto. Ab drei Meldungen wegen des Namens ist er für andere verborgen. Zeilen löschen zeigt ihn wieder, die Zeile des Kontos in `people` löschen nimmt die Person aus allen Listen.
 - **Skigebiete:** `data/skigebiete-1.json`, gebaut mit `tools/gebiete/bauen.py` aus den Pisten und Liften in `data/c_*.json` und den Namen von LiftRadar (CC BY 4.0). Kleine Lifte ohne Eintrag zählen für keinen Wettbewerb. Die Kennungen stehen in der Datenbank, beim Neubauen also nicht ändern.
 
+## Gefahrenmeldungen für alle
+
+`melden.js` teilt Meldungen wie Gletscherspalte, Steinschlag, vereiste Stelle oder „gesperrt“ mit allen. Melden und bestätigen braucht ein Konto, sehen kann sie jeder. Ohne Angaben in `config.js` bleiben Meldungen auf dem Gerät und gehen nur als Link weiter.
+
+- **Gewarnt wird** auf der Karte, in der Routenübersicht (bis 80 m neben der Route, Lawinenzeichen bis 300 m), vor dem Start, in der Nähe und wenn unterwegs auf der Route etwas Neues dazukommt (alle 3 Minuten, App offen). Eis, Steine und stehende Lifte sind nur ein kurzer Hinweis, kein Alarm.
+- **Ohne Netz:** Eine Meldung wartet bis zu 24 Stunden und geht dann genau einmal hinaus. Geladene Meldungen bleiben 14 Tage auf dem Gerät und warnen weiter, mit Stand.
+- **Gültig** ohne neue Bestätigung: Lift 6 Stunden, Piste und Weg 1 Tag, Lawinenzeichen 2 Tage, alles andere 180 Tage. Die Werte stehen in `hzKeep` (`safety.js`) und `sr_hz_keep` (`konto/datenbank.sql`) und müssen gleich sein.
+- **Gegen Falschmeldungen:** nur feste Arten, kein freier Text, höchstens 20 neue am Tag. Zweimal „nicht mehr da“ oder dreimal „Falsche Meldung“ blendet sie aus. Gletscherspalten lassen sich nicht als „nicht mehr da“ melden, weil Neuschnee sie nur zudeckt. Wer drei Falschmeldungen hat, kann keine neuen mehr anlegen.
+- **Von Hand löschen:** im Supabase-Dashboard in der Tabelle `hazards`.
+
+`node tests/melden.cjs` prüft das mit vier nachgestellten Handys und braucht wie `tests/konto.cjs` ein laufendes Postgres.
+
 ## Aufnahme
 
 Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet das Handy die Seite, bietet die App beim nächsten Öffnen an, weiterzumachen oder zu speichern. Routen und eigene Touren lassen sich als GPX-Datei speichern, zum Beispiel für die Uhr.

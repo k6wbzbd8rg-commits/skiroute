@@ -292,11 +292,99 @@ as $$ declare u uuid := public.sr_me(); begin
       and exists (select 1 from public.friends f where f.state = 'yes' and ((f.a = u and f.b = l.user_id) or (f.a = l.user_id and f.b = u)))) x where x.m <= 15000);
 end $$;
 
+-- ---------------------------------------------------------------------------
+-- Gefahrenmeldungen für alle (melden.js)
+-- Öffentlich sind nur Art, Ort, Uhrzeit und wie viele Leute die Stelle bestätigt haben, nie, von wem die Meldung stammt.
+-- Freien Text gibt es nicht. Lesen geht ohne Konto, melden und bestätigen nur mit.
+
+create table if not exists public.hazards (
+  id      uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  kind    text not null check (kind in ('whumpf', 'freshav', 'cracks', 'drift', 'crevasse', 'avalanche', 'fall', 'rockfall', 'cornice', 'ice', 'bare', 'block', 'closed', 'lift')),
+  lon     double precision not null check (lon between 3.5 and 18.5),
+  lat     double precision not null check (lat between 42.8 and 49.2),
+  at      timestamptz not null,               -- zuerst gesehen
+  seen    timestamptz not null                -- zuletzt von derselben Person gesehen
+);
+create index if not exists hazards_place on public.hazards (lat, lon);
+-- there = noch da, gone = nicht mehr da, false = Falschmeldung
+create table if not exists public.hazard_votes (
+  hazard uuid not null references public.hazards (id) on delete cascade,
+  who    uuid not null references auth.users (id) on delete cascade,
+  vote   text not null check (vote in ('there', 'gone', 'false')), at timestamptz not null default now(),
+  primary key (hazard, who)
+);
+alter table public.hazards enable row level security;
+alter table public.hazard_votes enable row level security;
+revoke all on public.hazards, public.hazard_votes from anon, authenticated;
+
+-- So lange gilt eine Meldung ohne neue Bestätigung. Dieselben Werte stehen in safety.js (hzKeep).
+create or replace function public.sr_hz_keep(k text) returns interval language sql immutable set search_path = ''
+as $$ select case when k in ('whumpf', 'freshav', 'cracks', 'drift') then interval '2 days' when k = 'lift' then interval '6 hours' when k in ('ice', 'bare', 'block', 'closed') then interval '1 day' else interval '180 days' end $$;
+create or replace function public.sr_hz_m(lon1 double precision, lat1 double precision, lon2 double precision, lat2 double precision) returns double precision language sql immutable set search_path = ''
+as $$ select 2 * 6371000 * asin(least(1, sqrt(power(sin(radians(lat2 - lat1) / 2), 2) + cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lon2 - lon1) / 2), 2)))) $$;
+-- Gültige Meldungen. Weg ist eine, wenn nach der letzten Bestätigung zwei Leute „nicht mehr da“ sagen, oder drei sie für falsch halten.
+-- Eine Spalte verschwindet nicht durch „nicht mehr da“: Neuschnee deckt sie nur zu.
+create or replace function public.sr_hz_live(p_w double precision, p_s double precision, p_e double precision, p_n double precision)
+returns table (id uuid, user_id uuid, kind text, lon double precision, lat double precision, at timestamptz, last timestamptz, n int, gone int)
+language sql stable security definer set search_path = '' as $$
+  select * from (
+    select h.id, h.user_id, h.kind, h.lon, h.lat, h.at, l.last, 1 + l.there, (select count(*) from public.hazard_votes v where v.hazard = h.id and v.vote = 'gone' and v.at > l.last)::int as gone
+    from public.hazards h cross join lateral (select greatest(h.seen, max(v.at) filter (where v.vote = 'there')) as last, (count(*) filter (where v.vote = 'there'))::int as there, count(*) filter (where v.vote = 'false') as wrong
+      from public.hazard_votes v where v.hazard = h.id) l
+    where h.lon between p_w and p_e and h.lat between p_s and p_n and l.last > now() - public.sr_hz_keep(h.kind) and l.wrong < 3) x
+  where x.gone < 2 or x.kind = 'crevasse' $$;
+
+-- Melden. Steht dieselbe Gefahr schon bis 60 m daneben, wird sie bestätigt statt doppelt angelegt. Deshalb darf die App eine Meldung
+-- gefahrlos noch einmal schicken, wenn die Antwort im Funkloch verloren ging. p_at: gesehen um (Millisekunden), höchstens 24 Stunden her.
+create or replace function public.hazard_put(p_kind text, p_lon double precision, p_lat double precision, p_at bigint) returns uuid language plpgsql security definer set search_path = ''
+as $$ declare u uuid := auth.uid(); x uuid; own uuid; t timestamptz := least(greatest(to_timestamp(p_at / 1000.0), now() - interval '24 hours'), now()); begin
+  if u is null then raise exception 'signed_out' using errcode = '42501'; end if;
+  perform pg_advisory_xact_lock(hashtext('hazard:' || p_kind));
+  delete from public.hazards h where greatest(h.seen, (select max(v.at) from public.hazard_votes v where v.hazard = h.id and v.vote = 'there')) < now() - public.sr_hz_keep(h.kind); -- Abgelaufenes löschen
+  select l.id, l.user_id into x, own from public.sr_hz_live(p_lon - 0.002, p_lat - 0.001, p_lon + 0.002, p_lat + 0.001) l
+    where l.kind = p_kind and public.sr_hz_m(l.lon, l.lat, p_lon, p_lat) <= 60 order by (l.user_id = u) desc, public.sr_hz_m(l.lon, l.lat, p_lon, p_lat) limit 1;
+  if x is not null and own = u then update public.hazards set seen = greatest(seen, t) where id = x; return x; end if;
+  if x is not null then
+    insert into public.hazard_votes as v (hazard, who, vote, at) values (x, u, 'there', t) on conflict (hazard, who) do update set vote = 'there', at = greatest(v.at, excluded.at); return x;
+  end if;
+  if (select count(*) from public.hazards where user_id = u and at > now() - interval '1 day') >= 20 then raise exception 'too_many' using errcode = 'SR429'; end if;
+  if (select count(*) from public.hazards h where h.user_id = u and (select count(*) from public.hazard_votes v where v.hazard = h.id and v.vote = 'false') >= 3) >= 3 then raise exception 'not_trusted' using errcode = 'SR403'; end if;
+  insert into public.hazards (user_id, kind, lon, lat, at, seen) values (u, p_kind, round(p_lon::numeric, 5), round(p_lat::numeric, 5), t, t) returning id into x; return x;
+end $$;
+-- Bestätigen, „nicht mehr da“ oder Falschmeldung. Je Person zählt nur die letzte Angabe. Die eigene Meldung kann man nur zurückziehen.
+create or replace function public.hazard_vote(p_id uuid, p_vote text) returns void language plpgsql security definer set search_path = ''
+as $$ declare u uuid := auth.uid(); begin
+  if u is null then raise exception 'signed_out' using errcode = '42501'; end if;
+  if (select count(*) from public.hazard_votes where who = u and at > now() - interval '1 day') >= 100 then raise exception 'too_many' using errcode = 'SR429'; end if;
+  insert into public.hazard_votes (hazard, who, vote) select id, u, p_vote from public.hazards where id = p_id and user_id <> u and not (kind = 'crevasse' and p_vote = 'gone')
+  on conflict (hazard, who) do update set vote = excluded.vote, at = now();
+end $$;
+-- Zurückziehen. Hat jemand anderes die Gefahr bestätigt, bleibt sie stehen und gehört dieser Person. Eine fremde Meldung verliert nur die eigene Angabe.
+create or replace function public.hazard_drop(p_id uuid) returns void language plpgsql security definer set search_path = ''
+as $$ declare u uuid := auth.uid(); o uuid; s timestamptz; begin
+  if u is null then raise exception 'signed_out' using errcode = '42501'; end if;
+  delete from public.hazard_votes where hazard = p_id and who = u;
+  perform 1 from public.hazards where id = p_id and user_id = u for update; if not found then return; end if;
+  select who, at into o, s from public.hazard_votes where hazard = p_id and vote = 'there' order by at desc limit 1;
+  if o is null then delete from public.hazards where id = p_id; return; end if;
+  update public.hazards set user_id = o, seen = s where id = p_id; delete from public.hazard_votes where hazard = p_id and who = o;
+end $$;
+-- Meldungen in einem Ausschnitt, höchstens 4 mal 4 Grad. t und l: zuerst und zuletzt gesehen (Millisekunden), n: Leute, g: „nicht mehr da“
+create or replace function public.hazards_near(p_w double precision, p_s double precision, p_e double precision, p_n double precision) returns json language plpgsql stable security definer set search_path = ''
+as $$ declare u uuid := auth.uid(); begin
+  if p_e - p_w > 4.01 or p_n - p_s > 4.01 then raise exception 'too_big' using errcode = 'SR400'; end if;
+  return (select coalesce(json_agg(json_build_object('id', l.id, 'k', l.kind, 'c', json_build_array(l.lon, l.lat), 't', floor(extract(epoch from l.at) * 1000), 'l', floor(extract(epoch from l.last) * 1000), 'n', l.n, 'g', l.gone,
+    'me', case when l.user_id = u then 'own' else (select v.vote from public.hazard_votes v where v.hazard = l.id and v.who = u) end)), '[]') from public.sr_hz_live(p_w, p_s, p_e, p_n) l);
+end $$;
+
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('sr_season', 'sr_me', 'sr_blocked', 'sr_nick', 'sr_reach',
-    'social_put', 'social_off', 'social_state', 'friend_code', 'friend_ask', 'friend_yes', 'friend_drop', 'comp_join', 'comp_leave', 'comp_put', 'comp_list', 'cheer', 'block', 'unblock', 'report', 'live_start', 'live_stop', 'live_put') loop
+    'social_put', 'social_off', 'social_state', 'friend_code', 'friend_ask', 'friend_yes', 'friend_drop', 'comp_join', 'comp_leave', 'comp_put', 'comp_list', 'cheer', 'block', 'unblock', 'report', 'live_start', 'live_stop', 'live_put',
+    'sr_hz_keep', 'sr_hz_m', 'sr_hz_live', 'hazard_put', 'hazard_vote', 'hazard_drop', 'hazards_near') loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname not like 'sr\_%' then execute format('grant execute on function %s to authenticated', f.sig); end if;
+    if f.proname = 'hazards_near' then execute format('grant execute on function %s to anon', f.sig); end if; -- Warnungen sieht jeder
   end loop;
 end $$;
 

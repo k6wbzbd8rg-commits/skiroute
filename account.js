@@ -218,7 +218,7 @@ function codeDialog(email, done) {
       const d = await cloud('/auth/v1/verify', { method: 'POST', body: { type: 'email', email, token } });
       s = await locked(() => { leaveOther(d?.user?.id); return keepSession(d); });
     } catch (e) { btn.disabled = false; return toast(authText(e), 6000); }
-    store.del('sr.login');
+    store.del('sr.login'); hzSend();
     if (btn.isConnected && !$('dlg').hidden) closeDialog();
     toast(t('acIn', { e: s.email })); if (syncing) await syncing;
     await syncNow(); if (tabNow === 'profile') renderProfile();
@@ -231,7 +231,7 @@ function leaveOther(uid) {
   dropTours(new Set(Object.keys(S.revs)));
   dropSettings(); loadProfile();
 }
-function dropSettings() { store.set('sr.profile', { onboarded: true, ...deviceOnly(profile) }); for (const k of [...SHARED, 'sr.sync', 'sr.edits', 'sr.soc', 'sr.frcodes', 'sr.live']) store.del(k); }
+function dropSettings() { store.set('sr.profile', { onboarded: true, ...deviceOnly(profile) }); for (const k of [...SHARED, 'sr.sync', 'sr.edits', 'sr.soc', 'sr.frcodes', 'sr.live', 'sr.hzDrop']) store.del(k); }
 
 /* ---------- Abmelden und Konto löschen ---------- */
 function ask(title, text, ok, red, run) {
