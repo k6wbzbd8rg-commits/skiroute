@@ -11,7 +11,7 @@ const server = http.createServer((q, s) => {
 });
 let bad = 0;
 const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${info !== '' ? ' (' + info + ')' : ''}`); };
-const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-1.json'))).regions.map((r) => r.i);
+const IDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/lawine-regionen-2.json'))).regions.map((r) => r.i);
 const D = '2026-12-30', N = '2026-12-31', KAISER = [12.32, 47.56], add = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
 (async () => {

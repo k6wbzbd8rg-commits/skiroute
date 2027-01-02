@@ -20,8 +20,8 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   await ctx.route((u) => u.hostname !== '127.0.0.1', (r) => r.abort());
   const page = await ctx.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`); await page.waitForFunction(() => mapReady && PLACES, null, { timeout: 60000 });
-  const cells = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/cells.json'))), places = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/places.json')));
-  check('cells.json passt zu places.json', cells.cell === places.cell && JSON.stringify(cells.chunks) === JSON.stringify(places.chunks));
+  const cells = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/cells-2.json'))), places = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/places-2.json')));
+  check('cells-2.json passt zu places-2.json', cells.cell === places.cell && JSON.stringify(cells.chunks) === JSON.stringify(places.chunks));
 
   const none = await page.evaluate(async () => {
     const out = [];

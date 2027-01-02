@@ -1,4 +1,4 @@
-/* Fasst die Teile aus bauen.mjs zusammen, wirft Doppeltes weg und schreibt data/t1_*.json.
+/* Fasst die Teile aus bauen.mjs zusammen, wirft Doppeltes weg und schreibt data/t2_*.json.
    Aufruf: node verpacken.mjs ORDNER */
 import fs from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -16,8 +16,8 @@ for (const r of T) { r.cs = cells(r.P); r.piste = r.m[0] < r.len / 2; }
 const raw = T.length;
 
 /* Vorhandene Skitouren aus OpenStreetMap */
-const OSM = [], PL = json(join(DATA, 'places.json'));
-for (const f of fs.readdirSync(DATA).filter((f) => /^(c_|long)/.test(f))) for (const r of json(join(DATA, f)).r) if (r.k === 's') { const ll = dec(r.p); OSM.push({ i: r.i, n: r.n, len: r.len, ll, b: r.b, cs: cells(ll), a: r.a.reduce((x, d) => { x.push((x.at(-1) || 0) + d); return x; }, []) }); }
+const OSM = [], PL = json(join(DATA, 'places-2.json'));
+for (const f of fs.readdirSync(DATA).filter((f) => /^(c_|z1_|long)/.test(f))) for (const r of json(join(DATA, f)).r) if (r.k === 's') { const ll = dec(r.p); OSM.push({ i: r.i, n: r.n, len: r.len, ll, b: r.b, cs: cells(ll), a: r.a.reduce((x, d) => { x.push((x.at(-1) || 0) + d); return x; }, []) }); }
 const named = OSM.filter((o) => o.n && o.len > 1500);
 T = T.filter((r) => r.piste || !named.some((o) => { // dieselbe Tour gibt es schon mit Namen
   const p = r.P[0]; if (p[0] < o.b[0] - 0.05 || p[0] > o.b[2] + 0.05 || p[1] < o.b[1] - 0.05 || p[1] > o.b[3] + 0.05) return false;
@@ -50,21 +50,23 @@ for (const o of OSM) {
 
 const enc = (P) => { const o = []; let x = 0, y = 0; for (const p of P) { const a = Math.round(p[0] * 1e5), b = Math.round(p[1] * 1e5); o.push(a - x, b - y); x = a; y = b; } return o; };
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
+const ALT = new Set(json(join(DATA, 't1_index.json')).r.map((r) => r[0])); // t1 bleibt unverändert, damit geteilte Links gelten; t2 ergänzt nur neue Ziele
 const chunks = {}, search = [], ids = new Set(), stat = {};
 for (const r of out) {
   const xs = r.P.map((p) => p[0]), ys = r.P.map((p) => p[1]), b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   let id = 't' + hash(enc(r.P).join()); if (ids.has(id)) continue; ids.add(id); // Kennung hängt am Verlauf, geteilte Links bleiben gültig
   const key = Math.floor((b[0] + b[2]) / 2 / CELL) + '_' + Math.floor((b[1] + b[3]) / 2 / CELL), a = r.P.map((p) => p[2]);
   const goal = r.t ? (r.ty === 'lift' || r.ty === 'near' ? `${r.t} (${r.e} m)` : r.t) : `${r.e} m`;
-  const o = { i: id, k: 's', n: r.f && r.f !== r.t ? `${r.f} – ${goal}` : goal, b, len: r.len, up: r.up, top: Math.max(...a), p: enc(r.P), a: a.map((v, i) => (i ? v - a[i - 1] : v)), g: r.g, m: r.m };
+  const o = { i: id, k: 's', n: r.f && r.f !== r.t ? `${r.f} – ${goal}` : goal, b, len: r.len, up: r.up, top: Math.max(...a), p: enc(r.P), a: a.map((v, i) => (i ? v - a[i - 1] : v)), g: 100000 + r.g, m: r.m };
+  if (ALT.has(o.n)) continue;
   if (r.piste) o.pi = 1; if (r.refs.length) o.rf = r.refs; if (r.cc) o.cc = r.cc; if (r.m[5]) o.h = 1;
   (chunks[key] ||= []).push(o);
   if (!search.some((s) => s[0] === o.n)) search.push([o.n, +((b[0] + b[2]) / 2).toFixed(4), +((b[1] + b[3]) / 2).toFixed(4), id, key]);
   const s = (stat[r.cc] ||= [0, 0]); s[r.piste ? 1 : 0]++;
 }
-for (const f of fs.readdirSync(DATA)) if (/^t1_/.test(f)) fs.unlinkSync(join(DATA, f));
+for (const f of fs.readdirSync(DATA)) if (/^t2_/.test(f)) fs.unlinkSync(join(DATA, f));
 let size = 0;
-for (const [k, r] of Object.entries(chunks)) { const s = JSON.stringify({ r }); size += s.length; fs.writeFileSync(join(DATA, `t1_${k}.json`), s); }
-fs.writeFileSync(join(DATA, 't1_index.json'), JSON.stringify({ c: Object.keys(chunks), r: search, hide, names }));
+for (const [k, r] of Object.entries(chunks)) { const s = JSON.stringify({ r }); size += s.length; fs.writeFileSync(join(DATA, `t2_${k}.json`), s); }
+fs.writeFileSync(join(DATA, 't2_index.json'), JSON.stringify({ c: Object.keys(chunks), r: search, hide, names }));
 console.log('roh', raw, 'fertig', ids.size, 'Gruppen', gi, 'Kacheln', Object.keys(chunks).length, 'MB', (size / 1e6).toFixed(1), 'ausgeblendet', hide.length, 'von', OSM.length, 'benannt', Object.keys(names).length);
 console.log('je Land [Skitour, Piste]', JSON.stringify(stat));

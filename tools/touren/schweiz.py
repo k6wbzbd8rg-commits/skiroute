@@ -53,7 +53,7 @@ def enc(ll):
     return o
 
 db = sqlite3.connect(sys.argv[1]); db.row_factory = sqlite3.Row
-PL = json.load(open(os.path.join(APP, 'places.json')))
+PL = json.load(open(os.path.join(APP, 'places-2.json')))
 R = []
 for r in db.execute("select * from ski_routes_2056 where source='swisstopo_sac'"):
     g = geom(r['geom']); parts = [list(x.coords) for x in getattr(g, 'geoms', [g])]
