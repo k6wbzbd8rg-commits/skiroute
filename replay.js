@@ -24,7 +24,37 @@ function openReplay(tour, legT0) {
   replay = { x, legs: legs.filter((l) => l.pts.length > 1), steps: SPEED_STEPS[x.area] || WALK_STEPS, pin: new maplibregl.Marker({ element: el, anchor: 'bottom' }) };
   if (!replay.legs.length) { endReplay(); showTab('log'); return; }
   showLeg(Math.max(0, replay.legs.findIndex((l) => l.t0 === legT0)));
+  if (x.area === 'ski') loadPistes(replay);
 }
+/* Pistennamen nachladen: das Tempo steht sofort da, die Namen kommen dazu, sobald die Kartendaten der Gegend geladen sind */
+async function loadPistes(R) {
+  const B = R.legs[0].pts.reduce((b, { c }) => [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[0]), Math.max(b[3], c[1])], [180, 90, -180, -90]);
+  await gridReady; const keys = keysFor(...B); if (!(await Promise.all(keys.map(loadChunk))).some(Boolean) || replay !== R) return;
+  const hit = (b, q) => b[0] < q[2] + 0.002 && b[2] > q[0] - 0.002 && b[1] < q[3] + 0.002 && b[3] > q[1] - 0.002;
+  const near = [...ROUTES.values()].filter((r) => r.kind === 'p' && !r.circuit && hit(r.b, B)), refs = new Map();
+  for (const r of near) if (r.ref && r.name) refs.set(`${r.name}|${r.grade}`, r.ref); // manche Stücke einer Piste haben nur den Namen, nicht die Nummer
+  const lines = near.map((r) => { const ref = r.ref || refs.get(`${r.name}|${r.grade}`) || null; return { ref, key: `${ref || r.name || ''}|${r.grade}`, parts: [r.ll, ...r.extra].filter((l) => l.length > 1), area: r.area, named: !!(r.ref || r.name), b: r.b, r }; });
+  for (const l of R.legs) if (l.k === 'run') l.parts = pisteParts(l, Track.onPiste(l.pts, lines), R.x);
+  R.redraw();
+}
+/* Eine Abfahrt nach Pisten geteilt: Länge, Fahrzeit ohne Pausen und Tempo je Piste */
+function pisteParts(l, on, x) {
+  const P = l.pts, rest = (x.segs || []).filter((s) => s.k === 'pause' || s.k === 'gap'), out = [];
+  on.forEach((h, i) => { const key = h ? h.key : ''; if (!out.length || out.at(-1).key !== key) out.push({ key, i, rs: [] }); if (h) out.at(-1).rs.push(h.r); });
+  const way = (i, j) => { let m = 0; for (let q = i + 1; q <= j; q++) m += hav(P[q - 1].c, P[q].c); return m; };
+  for (let n = out.length - 1; n > 0; n--) if (way(out[n].i, n < out.length - 1 ? out[n + 1].i : P.length - 1) < 40) out.splice(n, 1); // letzte Meter zum Lift: kein eigenes Stück
+  out.forEach((q, n) => {
+    q.j = n < out.length - 1 ? out[n + 1].i : P.length - 1; // bis zum ersten Punkt der nächsten Piste, damit nichts verloren geht
+    const a = P[q.i], b = P[q.j], most = (f) => { const m = new Map(); for (const r of q.rs) if (f(r)) m.set(f(r), (m.get(f(r)) || 0) + 1); return [...m].sort((c, d) => d[1] - c[1])[0]?.[0] || null; };
+    q.ref = on[q.i]?.ref || null; q.name = most((r) => (r.name ? title(r) : null)); q.grade = q.rs[0]?.grade || 0;
+    q.ms = Math.max(0, b.t - a.t - rest.reduce((m, s) => m + Math.max(0, Math.min(b.t, s.t1) - Math.max(a.t, s.t0)), 0));
+    q.m = way(q.i, q.j);
+    q.peak = q.i; for (let i = q.i; i < (n < out.length - 1 ? q.j : q.j + 1); i++) if (P[i].v > P[q.peak].v) q.peak = i;
+  });
+  return out;
+}
+const pisteName = (q) => (q.key === '' ? t('offPiste') : q.name && q.name !== q.ref ? q.name : q.ref ? `${t('onePiste')} ${q.ref}` : t('unnamedRun'));
+const pisteSign = (q) => (q.grade ? `<span class="grade sign p${q.grade}" role="img" aria-label="${esc([q.ref, t('grade' + q.grade)].filter(Boolean).join(', '))}">${esc(q.ref && q.ref.length < 6 ? q.ref : '')}</span>` : '<span class="grade sign gx" aria-hidden="true"></span>');
 function endReplay() {
   replay.pin.remove(); replay = null;
   map.getSource('speed').setData(fc([]));
@@ -46,17 +76,19 @@ function showLeg(k) {
     cur.geometry.coordinates.push(P[i].c);
   }
   map.getSource('speed').setData(fc(lines));
-  const st = R.steps, sub = l.k === 'all' ? fmtDate(R.x.date) : [l.n && l.n.join(', '), fmtMin(l.ms), `Ø ${fmtN(l.m / Math.max(1, l.ms) * 3600, 1)} ${t('speedKmh')}`].filter(Boolean).join(' · ');
+  const st = R.steps, subText = () => l.k === 'all' ? fmtDate(R.x.date) : [!l.parts && l.n && l.n.join(', '), l.hm ? `${l.k === 'run' ? '↓' : '↑'} ${fmtN(l.hm)} m` : '', fmtMin(l.ms), `Ø ${fmtN(l.m / Math.max(1, l.ms) * 3600, 1)} ${t('speedKmh')}`].filter(Boolean).join(' · ');
   $('sheetBody').innerHTML = `<div class="stack replay">
     <div class="row between"><button class="btn alt" id="rpPrev" aria-label="${t('prevPart')}" ${k ? '' : 'disabled'}>‹</button>
-      <div class="rphead"><b>${legName(l)}</b><span class="small mut">${esc(sub)}</span></div>
+      <div class="rphead"><b>${legName(l)}</b><span class="small mut" id="rpSub">${esc(subText())}</span></div>
       <button class="btn alt" id="rpNext" aria-label="${t('nextPart')}" ${k < R.legs.length - 1 ? '' : 'disabled'}>›</button></div>
     <div class="row between"><div class="rpnow"><b id="rpV"></b> ${t('speedKmh')}</div><span class="small mut" id="rpAt"></span></div>
+    <div class="rpon" id="rpOn" hidden></div>
     <div id="rpChart"></div>
     <input type="range" id="rpPos" min="0" max="${Math.max(1, Math.round(d.at(-1)))}" step="1" aria-label="${t('speedAt')}">
     <div class="leg2">${SPEED_COL.map((c, i) => `<span><i style="background:${c}"></i>${i === 0 ? '< ' + st[0] : i === st.length ? '≥ ' + st.at(-1) : st[i - 1] + '–' + st[i]}</span>`).join('')}<span>${t('speedKmh')}</span></div>
     <button class="btn alt wide" id="rpPeak">${t('fastestPoint')} · ${fmtN(kmh[peak], 1)} ${t('speedKmh')}</button>
     <p class="hint">${t('replayHint')}</p>
+    <div id="rpParts"></div>
     ${k ? '' : `<div class="stack trim"><b>✂ ${t('trimTitle')}</b><p class="hint">${t('trimHint')}</p>
       <div class="row"><button class="btn alt" id="rpCutA" style="flex:1">${t('trimBefore')}</button><button class="btn alt" id="rpCutB" style="flex:1">${t('trimAfter')}</button></div></div>`}
     <button class="btn alt wide" id="rpClose">${t('close')}</button></div>`;
@@ -72,12 +104,19 @@ function showLeg(k) {
     <text x="${L}" y="${H - 2}">0</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">${fmtDist(len)}</text>
     <path d="M${path}" class="v"/><line id="rpX" y1="${T}" y2="${H - B}" class="x"/><circle id="rpDot" r="5"/></svg>`;
   let now = 0;
+  const runs = R.legs.filter((q) => q.k === 'run'); // in der ganzen Aufnahme gehört jeder Punkt zu höchstens einer Abfahrt
+  const partAt = (p) => { const r = l.k === 'all' ? runs.find((q) => p.t >= q.t0 && p.t <= q.t1) : l; return r?.parts?.findLast((q) => r.pts[q.i].t <= p.t); };
   const at = (i) => {
     const p = P[i]; now = i; if (!k) { $('rpCutA').disabled = i < 1 || i > P.length - 2; $('rpCutB').disabled = i < 1 || i > P.length - 2; }
     $('rpV').textContent = fmtN(kmh[i], 1); $('rpPos').value = Math.round(d[i]);
     $('rpAt').textContent = [fmtClock(p.t), p.a !== null ? fmtN(p.a) + ' m' : '', fmtDist(d[i])].filter(Boolean).join(' · ');
     $('rpX').setAttribute('x1', X(d[i])); $('rpX').setAttribute('x2', X(d[i])); $('rpDot').setAttribute('cx', X(d[i])); $('rpDot').setAttribute('cy', Y(kmh[i]));
-    R.pin.getElement().textContent = fmtN(kmh[i], 1) + ' ' + t('speedKmh'); R.pin.setLngLat(p.c).addTo(map);
+    const q = partAt(p), lift = !q && l.k === 'all' && lifts.find((s) => p.t >= s.t0 && p.t <= s.t1), on = $('rpOn');
+    on.hidden = !q && !lift; on.innerHTML = q ? `${pisteSign(q)}<b>${esc(pisteName(q))}</b>` : lift ? `🚡 <b>${esc(lift.n ? lift.n[0] : t('oneLift'))}</b>` : '';
+    $('rpParts').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', l.parts[+b.dataset.part] === q));
+    const el = R.pin.getElement(), small = q && q.key ? q.ref || q.name : ''; el.textContent = fmtN(kmh[i], 1) + ' ' + t('speedKmh');
+    if (small) { const s = document.createElement('small'); s.textContent = small; el.prepend(s); }
+    R.pin.setLngLat(p.c).addTo(map);
   };
   const near = (m) => { let a = 0, b = d.length - 1; while (b - a > 1) { const c = (a + b) >> 1; if (d[c] <= m) a = c; else b = c; } return m - d[a] < d[b] - m ? a : b; };
   R.tap = (c) => { let best = 0, bd = Infinity; P.forEach((p, i) => { const q = hav(p.c, c); if (q < bd) { bd = q; best = i; } }); at(best); };
@@ -88,6 +127,15 @@ function showLeg(k) {
   $('rpPrev').onclick = () => showLeg(k - 1); $('rpNext').onclick = () => showLeg(k + 1);
   $('rpClose').onclick = () => showTab('log');
   if (!k) { $('rpCutA').onclick = () => trimDialog(R.x, now, P.length - 1); $('rpCutB').onclick = () => trimDialog(R.x, 0, now); }
+  const drawParts = () => {
+    const box = $('rpParts'); if (!l.parts) return;
+    box.innerHTML = `<h3>${t('runPistes')}</h3><div class="flow">${l.parts.map((q, n) => `<button data-part="${n}"><i>${pisteSign(q)}</i><span class="txt"><b>${esc(pisteName(q))}</b><span class="mut">${fmtDist(q.m)} · ${fmtMin(q.ms)}</span></span><span class="ms"><b>Ø ${fmtSpeed(Math.min(q.m / Math.max(1, q.ms) * 1000, P[q.peak].v))}</b><span class="mut">max ${fmtSpeed(P[q.peak].v)}</span></span></button>`).join('')}</div>`;
+    box.querySelectorAll('button').forEach((b) => (b.onclick = () => {
+      const q = l.parts[+b.dataset.part], bb = new maplibregl.LngLatBounds(); for (let i = q.i; i <= q.j; i++) bb.extend(P[i].c);
+      at(q.peak); $('sheetBody').scrollTop = 0; map.fitBounds(bb, { padding: replayPad(), maxZoom: 16, duration: 600 });
+    }));
+  };
+  drawParts(); R.redraw = () => { const k2 = now; $('rpSub').textContent = subText(); drawParts(); at(k2); };
   at(peak);
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // bleibt sonst von der letzten Kartenbewegung stehen, dann passt nichts mehr ins Bild
   const bb = new maplibregl.LngLatBounds(); P.forEach((p) => bb.extend(p.c)); map.fitBounds(bb, { padding: replayPad(), maxZoom: 15.5, duration: 600 });

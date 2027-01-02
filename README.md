@@ -79,7 +79,7 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 `voice.js` spricht unterwegs mit der Stimme des Handys (`sr.voice`, für beide Apps, anfangs aus): nächster Lift oder nächste Piste, jeder Kilometer, Ziel, Abweichung und Warnungen. Alles, was über `say()` oder `alarm()` läuft, wird mitgesprochen. `node tests/voice.cjs` prüft das mit einer nachgestellten Stimme.
 
-`replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve. Dort lässt sich eine Aufnahme auch kürzen, wenn das Stoppen vergessen wurde. Endet die Aufnahme mit einer Fahrt in Auto, Bus oder Zug (`Track.drive`), erscheint unterwegs ein stiller Hinweis, und nach dem Speichern lässt sich die Fahrt abschneiden.
+`replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve. Beim Skifahren steht dabei, auf welcher Piste der Punkt liegt (`Track.onPiste`, aus den OpenStreetMap-Linien im Umkreis von 80 m), dazu je Piste Länge, Zeit, Durchschnitt und Höchsttempo. Die Namen werden beim Öffnen berechnet und nicht gespeichert. Ohne Kartendaten der Gegend fehlen sie, das Tempo bleibt. Liegen zwei Pisten sehr dicht nebeneinander, kann die falsche dastehen. Dort lässt sich eine Aufnahme auch kürzen, wenn das Stoppen vergessen wurde. Endet die Aufnahme mit einer Fahrt in Auto, Bus oder Zug (`Track.drive`), erscheint unterwegs ein stiller Hinweis, und nach dem Speichern lässt sich die Fahrt abschneiden.
 
 **Lifte:** Fahrten an bekannten Liften erkennt `track.js` von Station zu Station (`rides`), mit gleichmäßiger Höhe dazwischen. So zählen auch Talfahrten und Übungslifte richtig. Bleibt das GPS 25 Sekunden aus, meldet die App das groß und mit Ton.
 

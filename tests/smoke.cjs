@@ -87,6 +87,20 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   const p0 = await page.textContent('#rpAt'); await page.fill('#rpPos', '30'); check('Anderer Punkt, andere Werte', (await page.textContent('#rpAt')) !== p0, await page.textContent('#rpAt'));
   await page.evaluate(() => { const P = replay.legs[replay.k].pts; replay.tap(P.at(-1).c); }); check('Tippen auf die Linie', (await page.textContent('.speedpin')).includes('km/h'));
   await page.click('#rpPrev'); await page.click('#rpClose'); check('Rückblick geschlossen', await page.evaluate(() => !replay && !$('pLog').hidden && map.getLayoutProperty('routes', 'visibility') === 'visible' && !document.querySelector('.speedpin')));
+  /* Echte Pisten an der Hohen Salve: Nummer und Tempo dort, wo man tippt */
+  await page.evaluate(async () => {
+    await Promise.all(keysFor(12.18, 47.46, 12.21, 47.49).map(loadChunk));
+    const way = [...ROUTES.get('w28949249').ll.slice(0, 2), ...ROUTES.get('w329582785').ll, ...ROUTES.get('w30066072').ll], d = cum(way), len = d.at(-1), pts = []; let m = 0, n = 0;
+    while (m < len) { const i = Math.max(1, d.findIndex((q) => q > m)), f = (m - d[i - 1]) / (d[i] - d[i - 1] || 1), v = m > 300 && m < 600 ? 8 : 15; pts.push([way[i - 1][0] + (way[i][0] - way[i - 1][0]) * f, way[i - 1][1] + (way[i][1] - way[i - 1][1]) * f, Math.round(1811 - 600 * m / len), 1.7e12 + n++ * 1000, v * 3.6]); m += v; }
+    openReplay({ id: 'salve', area: 'ski', name: 'x', date: 1.7e12, pts, segs: [{ k: 'run', t0: pts[0][3], t1: pts.at(-1)[3], ms: (n - 1) * 1000, hm: 600, m: Math.round(len), vmax: 15 }] }, pts[0][3]);
+  });
+  await page.waitForSelector('#rpParts button'); await page.waitForFunction(() => !map.isMoving());
+  const spot = await page.evaluate(() => { const l = replay.legs[replay.k], q = l.parts.find((x) => x.ref === '42a'), z = map.project(l.pts[(q.i + q.j) >> 1].c); return [z.x, z.y]; });
+  await page.touchscreen.tap(...spot); await page.waitForFunction(() => $('rpV').textContent === '28,8', null, { timeout: 3000 }).catch(() => {});
+  check('Antippen zeigt Piste und Tempo', /^42a28,8/.test(await page.textContent('.speedpin')) && (await page.textContent('#rpOn')).includes('Lärchenhang'), await page.textContent('.speedpin'));
+  const parts = await page.evaluate(() => replay.legs[replay.k].parts.map((q) => [q.ref, q.ms])); check('Pisten der Abfahrt, Zeiten ergeben zusammen die Abfahrt', parts.map((q) => q[0]).join() === '42,42a,42,43' && parts.reduce((m, q) => m + q[1], 0) === await page.evaluate(() => replay.legs[replay.k].ms), parts.map((q) => q[0]).join(' '));
+  check('Kopfzeile mit Höhenmetern und Dauer', /↓ 600 m · \d:\d\d min · Ø/.test(await page.textContent('#rpSub')), await page.textContent('#rpSub'));
+  await page.locator('#rpParts button').last().click(); check('Piste in der Liste antippen', (await page.textContent('#rpOn')).includes('Keatabfahrt')); await page.click('#rpClose');
   /* Aufnahme von vor diesem Update */
   await page.evaluate(() => { const l = store.get('sr.tours', []); for (const k of ['segs', 'pauseMs', 'runMs', 'liftMs']) delete l[0][k]; store.set('sr.tours', l); showTab('log'); });
   await page.locator('#pLog [data-t]').first().click(); check('Ältere Aufnahme wird nachgerechnet', await page.isVisible('.flow .seg-pause')); await page.click('#dClose');

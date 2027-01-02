@@ -236,6 +236,12 @@ body.recording #tabs .rec svg{animation:pulse 1.4s infinite}
 .rphead{flex:1;min-width:0;text-align:center}.rphead>*{display:block}
 .rpnow b{font-size:32px;font-weight:850}
 .replay .btn:disabled{opacity:.3}
+.rpon{display:flex;gap:8px;align-items:center;min-width:0}.rpon b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rpon[hidden]{display:none}
+.grade.sign{width:auto;min-width:34px;padding:0 5px;font-size:13px}
+.replay .flow i{width:auto;min-width:40px}
+.replay .flow .ms{text-align:right;font-size:14px}.replay .flow .ms>*{display:block}.replay .flow .ms .mut{font-size:13px}
+.replay .flow button{padding:10px 6px}.replay .flow button[aria-pressed=true]{background:var(--panel2);border-radius:10px}
+.speedpin{pointer-events:none;text-align:center}.speedpin small{display:block;font-size:12px;font-weight:700;max-width:150px;overflow:hidden;text-overflow:ellipsis}
 #rpChart svg{display:block;width:100%;height:96px;touch-action:pan-y}
 #rpChart text{stroke:none;font-size:11px;fill:var(--mut)}
 #rpChart .g{stroke:var(--line);stroke-width:1}
