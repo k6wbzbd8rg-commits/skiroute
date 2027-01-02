@@ -1,7 +1,7 @@
 'use strict';
 /* Touren, Profil und Einstellungen als Datei sichern und wieder laden, zum Beispiel beim Umzug auf eine neue Adresse oder ein neues Handy.
    Die Datei bleibt beim Nutzer. Anmeldung, laufende Aufnahme und Live-Standort gehören nicht hinein. */
-const BACKUP_SKIP = /^sr\.(session|login|sync|edits|soc|frcodes|live|offline|offlinePart|cleared|view|lastPos)$|\.rec(Route)?$/;
+const BACKUP_SKIP = /^sr\.(session|login|sync|edits|soc|frcodes|live|offline|offlinePart|cleared|view|lastPos|feldLast)$|\.rec(Route)?$/;
 const BACKUP_MAX = 30e6;
 
 function backupData() {
