@@ -258,7 +258,7 @@ function lawNote(lv, tell, l) {
   const msg = t('lawTitle', { n: lv, w: t('lawName' + lv) }) + (l?.reg ? ' · ' + (lang === 'de' ? l.reg.n : l.reg.e || l.reg.n) : ''), text = t((lv >= LAW_STOP ? 'lawStop' : 'law3') + (onFoot(rec?.area) ? 'Foot' : ''));
   const later = l?.next && l.next > l.today && l.next === lv ? t('lawNext', { a: l.today || '–', b: l.next }) + '. ' : ''; // abends kann der Bericht für morgen gemeint sein
   alarm('law', `${msg}. ${later}${text}`);
-  if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.getRegistration().then((g) => g?.showNotification(msg, { body: text, icon: APP.icon, tag: 'lawine-' + APP.id, data: appUrl(APP) })).catch(() => {});
+  if ('Notification' in window && Notification.permission === 'granted') nativeNote ? nativeNote(msg, text) : navigator.serviceWorker?.getRegistration().then((g) => g?.showNotification(msg, { body: text, icon: APP.icon, tag: 'lawine-' + APP.id, data: appUrl(APP) })).catch(() => {});
 }
 const okSpot = (c) => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]);
 const watched = () => { const w = store.get('sr.lawWatch', null); return okSpot(w?.c) ? w : null; };

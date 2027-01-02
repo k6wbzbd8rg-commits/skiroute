@@ -9,6 +9,7 @@ const check = (name, ok, info = '') => { if (!ok) bad++; console.log(`${ok ? 'ok
   const ctx = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, locale: 'de-DE' });
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
   for (const p of ['README.md', 'tools/bauen.mjs', 'tests/apps.cjs', 'wrangler.jsonc', '.gitignore']) check(p + ' ist nicht öffentlich', (await ctx.request.get(BASE + p)).status() === 404);
+  check('Handy-Apps dürfen dienste.json lesen', (await ctx.request.get(BASE + 'dienste.json')).headers()['access-control-allow-origin'] === '*');
   await page.goto(BASE); await page.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; }); // die App selbst tut das nur mit https
   await page.waitForFunction(async () => (await (await caches.open((await caches.keys()).find((k) => /^sr-v\d+$/.test(k)))).keys()).length > 20, null, { timeout: 60000 });
   await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 60000 });

@@ -16,9 +16,12 @@ const files = readdirSync(OUT, { recursive: true }).map((n) => [n, statSync(join
 const big = files.filter(([, s]) => s.size > MAX_SIZE);
 if (files.length > MAX_FILES || big.length) { console.error('Zu viel für den Gratis-Tarif:', files.length, 'Dateien, zu groß:', big.map(([n]) => n)); process.exit(1); }
 
+// dienste.json holen auch die Handy-Apps, also von einer fremden Adresse aus
 writeFileSync(join(OUT, '_headers'), `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+/dienste.json
+  Access-Control-Allow-Origin: *
 /data/*
   Cache-Control: public, max-age=604800
 /tiles/*

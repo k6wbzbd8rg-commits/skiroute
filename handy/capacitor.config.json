@@ -1,0 +1,7 @@
+{
+  "appId": "app.vorlaeufig.skiroute",
+  "appName": "SkiRoute",
+  "webDir": "www",
+  "backgroundColor": "#0b1220",
+  "android": { "useLegacyBridge": true }
+}

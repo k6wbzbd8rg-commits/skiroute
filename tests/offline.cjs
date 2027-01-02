@@ -63,6 +63,8 @@ const STYLE = { version: 8, name: 'Test', sprite: OFM + 'sprites/x/ofm', glyphs:
   await page.click('#offOpen'); await page.click('[data-offdel="0"]'); await page.waitForFunction(() => document.querySelectorAll('[data-offdel]').length === 1); check('Löschen lässt das andere Gebiet ganz', (await count()) === all, await count());
   await page.click('[data-offdel="0"]'); await page.waitForFunction(() => !document.querySelector('[data-offdel]')); check('Alles gelöscht', !(await page.evaluate(() => caches.has('sr-karte-1'))));
   check('Nicht in der Datensicherung', await page.evaluate(() => { store.set('sr.offline', [{ name: 'x', c: [12, 47], at: 1, mb: 1 }]); const d = backupData().d; store.del('sr.offline'); return !('sr.offline' in d); }));
+  await page.evaluate(async () => { await (await caches.open('sr-karte-1')).put('https://tiles.openfreemap.org/x', new Response('x')); renderProfile(); $('pReset').onclick(); $('pReset').onclick(); }); await page.waitForTimeout(1500); await ready().catch(() => {});
+  check('„Alle Daten löschen“ entfernt auch gespeicherte Karten', !(await page.evaluate(() => caches.has('sr-karte-1'))));
   check('Keine Fehler auf der Seite', !errors.length, errors.join(' | '));
   await browser.close(); server.close(); console.log(bad ? `${bad} Fehler` : 'Alles in Ordnung'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });
