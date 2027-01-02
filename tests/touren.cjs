@@ -67,6 +67,16 @@ const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURI
   const cp = await open({ c: [8.4, 46.62], z: 11 }); await cp.evaluate(() => { setSheet(2); openRoute(lastList.find((x) => x.sacGrade && groupOf(x).length > 1 && x.official >= 2).id); }); await cp.waitForTimeout(900); const ct = await cp.textContent('#sheetBody');
   check('Schweiz: Quelle und SAC-Seite stehen dabei', ct.includes('© swisstopo') && ct.includes('Beschreibung beim SAC'), await cp.evaluate(() => `${selected.name}, ${wayText(selected)}`)); await shot(cp, 'schweiz');
   check('Schweiz: Schwierigkeit kommt vom SAC', await cp.evaluate(() => lastList.filter((x) => x.official).every((x) => x.grade === x.official)));
+  /* Liste nach Zeit */
+  const z = await open({ c: [11.03, 47.21], z: 11.5 }); await z.evaluate(() => { showAll = true; setSheet(2); return refreshRoutes(); });
+  const ids = () => z.evaluate(() => [...document.querySelectorAll('#sheetBody .ritem[data-id]')].map((e) => { const r = ROUTES.get(e.dataset.id); return r.noAlt ? null : totalH(r); }));
+  const n0 = (await ids()).length, part = {};
+  for (const k of ['t2', 't4', 't9']) { await z.click(`[data-time="${k}"]`); await z.waitForTimeout(300); part[k] = await ids(); if (k === 't2') { await z.evaluate(() => document.querySelector('[data-time]').closest('.seg').previousElementSibling.scrollIntoView()); await shot(z, 'zeit'); } }
+  check('Zeit wählen: bis 2, 2 bis 4 und über 4 Stunden', part.t2.length && part.t4.length && part.t9.length && part.t2.every((h) => h <= 2) && part.t4.every((h) => h > 2 && h <= 4) && part.t9.every((h) => h > 4), `${n0} Touren, davon ${Object.values(part).map((l) => l.length)}`);
+  await z.evaluate(() => { profile.pace.skitour = 0.1; listTime = 't2'; return refreshRoutes(); }); await z.waitForTimeout(300); check('Nichts in dieser Zeit: Hinweis', (await z.textContent('#sheetBody')).includes('In dieser Zeit ist hier nichts')); await shot(z, 'zeit-leer');
+  await z.evaluate(() => { profile.pace = {}; listTime = 't4'; setArea('wandern' in AREAS && isMine('wandern') ? 'wandern' : 'trail'); return refreshRoutes(); }); check('Auch für Wege zu Fuß', await z.evaluate(() => !!document.querySelector('[data-time]')));
+  check('Kurze Stücke ohne Namen stehen nicht in der Liste', await z.evaluate(() => ![...ROUTES.values()].some((r) => r.kind === 's' && !isBuilt(r) && !r.name && !r.ref && !(r.from && r.to) && r.gain < 300 && inList(r))));
+  await z.context().close();
   check('Keine Fehler im Browser', !errors.length, errors.join(' | '));
   await b.close(); server.close(); console.log(bad ? bad + ' Fehler' : 'Alles in Ordnung'); process.exit(bad ? 1 : 0);
 })();

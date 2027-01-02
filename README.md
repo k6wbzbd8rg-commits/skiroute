@@ -158,6 +158,8 @@ Für Deutschland, Österreich, Italien, Frankreich und Slowenien gibt es keine g
 
 ## Skitouren vom Tal zum Gipfel
 
+Die Liste lässt sich nach Zeit eingrenzen („Wie viel Zeit hast du?“, ganze Dauer im eigenen Tempo, auch für Schneeschuh und Wege zu Fuß).
+
 `tours.js` zeigt ganze Aufstiege, auch entlang von Pisten. Sie stehen fertig in `data/t1_*.json` und werden mit `tools/touren` aus Skitouren und Pisten in OpenStreetMap zusammengesetzt. Mehrere Wege vom selben Ort auf denselben Gipfel bilden eine Gruppe und stehen in der Liste als ein Eintrag.
 
 - **Nicht vor Ort geprüft:** Die Wege sind berechnet. Was in OpenStreetMap fehlt, fehlt auch hier.
