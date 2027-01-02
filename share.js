@@ -79,7 +79,7 @@ function openLink(href) {
   if (rec) { toast(t('linkBusy'), 7000); return true; } // laufende Aufnahme nicht stören
   const sport = d && (d[0] === 's' ? 'ski' : 'wt'.includes(d[0]) ? d[1] : null); // Sportart der anderen App: Link dort öffnen, auch alte Links von vor der Teilung
   if (sport && Object.hasOwn(AREAS, sport) && !isMine(sport)) { location.replace(appUrl(OTHER) + m[0]); return true; }
-  const by = new Map([['s', openSkiLink], ['w', openWalkLink], ['t', openTourLink], ['f', openFriendLink]]), ok = d && by.get(d[0])?.(d, unpackNums(m[2] || ''));
+  const by = new Map([['s', openSkiLink], ['w', openWalkLink], ['t', openTourLink], ['f', openFriendLink], ['a', openFamilyLink]]), ok = d && by.get(d[0])?.(d, unpackNums(m[2] || ''));
   if (ok) linkOpened = true; else toast(t('shareBad'), 6000);
   return !!ok;
 }

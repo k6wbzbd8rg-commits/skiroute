@@ -274,7 +274,7 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   const aboSql = fs.readFileSync(path.join(ROOT, 'konto/abo.sql'), 'utf8'), had = await count("select count(distinct user_id) from tours where not deleted and coalesce(data->>'sim','') <> 'true'");
   await psql(aboSql); await psql(aboSql);
   check('Gratis-Plätze: frühere Nutzer sind zuerst dabei', had > 0 && (await count('select count(*) from founders')) === had && (await psql('select count(*) = max(no) from founders')) === 't', had);
-  const sale = on.replace('verkauf: false', 'verkauf: true') + "\nwindow.aboBuy = (app, per) => { window.bought = app + per; };", tab = async (p) => { await p.click('#tabs [data-t="profile"]'); };
+  const sale = on.replace('verkauf: false', 'verkauf: true') + "\nwindow.aboBuy = (app) => { window.bought = app; };", tab = async (p) => { await p.click('#tabs [data-t="profile"]'); };
   const g = await phone([{ ...mk('sim1'), sim: true }], sale); await tab(g); await g.waitForFunction(() => !$('abCard').hidden);
   check('Ohne Anmeldung: freie Plätze sichtbar', (await g.textContent('#abCard')).includes(`Noch ${1000 - had} von 1.000`), await g.textContent('#abCard')); await shot(g, 'abo-plaetze');
   await login(g, 'gratis@test.de'); await g.waitForFunction(() => aboInfo());
@@ -298,7 +298,7 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   check('Neuer Nutzer ohne Platz', await n.evaluate(() => !aboInfo().no && !aboInfo().left && !aboFree())); await shot(n, 'abo-voll');
   const two = await plan(true); await n.click('#abX'); const r3 = [await plan(false), await plan(false), await plan(false)];
   check('Zwei Gruppen nur mit Abo, dritte Route im Monat nur mit Abo', two === 'abo' && r3.join() === 'route,route,abo', [two, ...r3].join()); await shot(n, 'abo-auswahl');
-  await n.click('[data-abo="both"]'); check('Kaufen wird mit dem gewählten Abo gestartet', (await n.evaluate(() => window.bought)) === 'bothjahr');
+  await n.click('[data-abo="both"]'); check('Kaufen wird mit dem gewählten Abo gestartet', (await n.evaluate(() => window.bought)) === 'both');
   const pay = (app, d) => psql(`insert into subs select id, '${app}', now() + interval '${d} days' from auth.users where email='neu@test.de' on conflict (user_id, app) do update set until = excluded.until`);
   await pay('tour', 30); await n.evaluate(() => syncNow()); check('Abo der anderen App gilt hier nicht', !(await n.evaluate(() => aboFree())));
   await pay('both', 30); await n.evaluate(() => syncNow()); check('Abo für beide Apps schaltet frei', (await n.evaluate(() => aboFree())) && (await plan(true)) === 'route');
@@ -307,6 +307,29 @@ const mk = (id, n = 20, day = 0) => ({ id, area: 'ski', name: 'Tour ' + id, date
   const nk = await phone([mk('k9')], on); await nk.waitForFunction(() => aboInfo()); check('Verkauf aus: nichts gesperrt', await nk.evaluate(() => aboInfo().left === 0 && aboFree()));
   await g.click('#tabs [data-t="profile"]'); await g.click('#acDel'); await g.click('#acYes'); await said(g, 'acDeleted');
   check('Konto gelöscht: Platz wird nicht neu vergeben', (await psql(`select count(*) || ',' || count(*) filter (where no = ${had + 1} and user_id is null) from founders`)) === '1000,1');
+
+  /* Familienabo: Käufer und 4 weitere Personen */
+  {
+  await psql(`insert into subs select id, 'family', now() + interval '300 days' from auth.users where email = 'neu@test.de'`); await n.evaluate(() => syncNow());
+  await n.click('#tabs [data-t="profile"]'); check('Familienabo schaltet beim Käufer frei', (await n.evaluate(() => aboFree())) && (await n.textContent('#abCard')).includes('1 von 5'), await n.textContent('#abCard'));
+  const fam = () => n.evaluate(() => aboInfo().family.code), famLink = (c) => '#s=' + Buffer.from(JSON.stringify(['a', c])).toString('base64url'), c1 = await fam();
+  const as = (email, sql) => psql(`begin; set local role authenticated; set local request.jwt.claim.sub = '${ids2.get(email)}'; ${sql}; commit;`);
+  const ids2 = new Map((await psql(`select email || ' ' || id from auth.users`)).split('\n').map((x) => x.split(' ')));
+  check('Eigene und falsche Einladung', (await as('neu@test.de', `select public.abo_join('${c1}', 'x')`)) === 'own' && (await as('r1@test.de', `select public.abo_join('${'0'.repeat(32)}', 'x')`)) === 'bad');
+  const m = await phone([mk('m1')], sale); await m.evaluate((h) => { location.hash = h; }, famLink(c1)); await m.waitForSelector('#abYes'); await shot(m, 'abo-einladung');
+  await m.fill('#abMy', 'Mia'); await m.click('#abYes'); await code(m, 'mia@test.de'); await said(m, 'abJoined');
+  check('Familie: mit Einladung und neuem Konto dabei', await m.evaluate(() => aboFree() && aboInfo().in && !!$('abOut')));
+  const jn = await Promise.all([2, 3, 4, 5, 6].map((i) => as(`r${i}@test.de`, `select public.abo_join('${c1}', 'R${i}')`)));
+  check('Familie: nie mehr als 5 Personen, auch gleichzeitig', jn.filter((x) => x === 'ok').length === 3 && jn.filter((x) => x === 'full').length === 2, jn.join());
+  await n.evaluate(() => syncNow()); const ft = await n.textContent('#abCard'); check('Käufer sieht die Namen', ft.includes('5 von 5') && ft.includes('Mia') && !(await n.$('#abInv')), ft); await shot(n, 'abo-familie');
+  await n.click('[data-fam]'); await n.click('[data-fam]'); await n.waitForFunction(() => aboInfo().family.people.length === 3);
+  await m.evaluate(() => syncNow()); check('Entfernt: kein Abo mehr, alter Link ungültig', !(await m.evaluate(() => aboFree())) && (await as('r1@test.de', `select public.abo_join('${c1}', 'x')`)) === 'bad' && (await fam()) !== c1);
+  await as('r1@test.de', `select public.abo_join('${await fam()}', 'x')`); const r1 = () => as('r1@test.de', `select public.abo_state() ->> 'subs'`), before = await r1();
+  await as('r1@test.de', 'select public.abo_leave()'); check('Familie verlassen', before.includes('family') && (await r1()) === '[]', before);
+  const other = (await psql(`select id from family limit 1`)); await as('r1@test.de', `select public.abo_leave('${other}')`); check('Nur der Käufer kann entfernen', (await psql(`select count(*) from family where id = '${other}'`)) === '1');
+  check('Familie: Tabellen sind von außen zu', (await n.evaluate(async () => { const r = []; for (const x of ['families', 'family']) r.push(await my(`/rest/v1/${x}?select=*`).then(() => 'offen', (e) => e.status)); return r.join(); })) === '403,403');
+  await psql(`update subs set until = now() - interval '8 days' where app = 'family'`); await n.evaluate(() => syncNow()); check('Familienabo abgelaufen: für alle zu Ende', !(await n.evaluate(() => aboFree())) && (await as('r1@test.de', `select public.abo_join('${await fam()}', 'x')`)) === 'bad');
+  }
 
   await psql('drop function public.social_state()'); check('Alte Datenbank ohne Freunde: Sicherung läuft weiter', await ce.evaluate(() => syncNow()));
   const d = await phone(null, on); await d.goto(base + 'recht.html'); check('Impressum gefüllt', (await d.textContent('.adr')).includes('Test Person'));

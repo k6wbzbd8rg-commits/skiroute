@@ -178,10 +178,12 @@ Die Liste lässt sich nach Zeit eingrenzen („Wie viel Zeit hast du?“, ganze 
 `abo.js` zeigt die Gratis-Plätze und später das Abo, `konto/abo.sql` zählt. Preise, Freimenge und Schalter stehen in `config.js` unter `abo`.
 
 - **Die ersten 1.000:** Einen Platz bekommt, wer ein Konto und darin eine echte aufgenommene Tour hat. Die Nummer vergibt die Datenbank, sie gilt für beide Apps und dauerhaft. Ein gelöschtes Konto macht keinen Platz frei.
-- **Wann etwas gesperrt ist:** Nur wenn alle Plätze vergeben sind, `verkauf` an ist und es `aboBuy(app, 'jahr' | 'monat')` gibt. Bei unbekanntem Stand bleibt alles offen.
+- **Wann etwas gesperrt ist:** Nur wenn alle Plätze vergeben sind, `verkauf` an ist und es `aboBuy(app)` gibt. Bei unbekanntem Stand bleibt alles offen.
 - **Mit Abo:** mehr als zwei persönliche Routen im Monat, Runden für zwei Gruppen, PDF. Sicherheit (Lawinenlage, Warnungen, Notruf, Karte ohne Netz) wird nie gesperrt.
 - **Fehlt noch:** das Bezahlen. `aboBuy` muss den Kauf bei Apple oder Google starten, und ein Server muss ihn prüfen und in `subs` eintragen. Die App selbst darf dort nicht schreiben.
-- **Warum Jahr und nicht November bis April:** Ein Jahresabo verlängert sich wieder zu Beginn der nächsten Saison, ein Halbjahresabo mitten im Sommer.
+- **Preise im Jahr:** eine App 19,99 €, beide Apps 29,99 € (150 %), Familie 59,99 € für beide Apps und 5 Personen.
+- **Familienabo:** In `subs` steht beim Käufer `family`. Er lädt bis zu 4 Personen per Link ein, jede nutzt ihr eigenes Konto. Entfernt er jemanden, gilt der alte Link nicht mehr. In den App Stores als normales Abo anlegen, ohne die Familienfreigabe von Apple, denn die Plätze zählt unsere Datenbank.
+- **Nur Jahresabos:** Ein Jahresabo verlängert sich wieder zu Beginn der nächsten Saison, ein Halbjahresabo mitten im Sommer.
 - Die Freimenge zählt das Gerät, sie lässt sich also umgehen.
 
 ## Online stellen
