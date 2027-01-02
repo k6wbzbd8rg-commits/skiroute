@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="feld_grund">#111A2E</color>
+    <color name="feld_grund_tour">#0D2327</color>
+    <color name="feld_flaeche">#1F2B49</color>
+    <color name="feld_tinte">#F1F5FB</color>
+    <color name="feld_grau">#A3B1C9</color>
+</resources>

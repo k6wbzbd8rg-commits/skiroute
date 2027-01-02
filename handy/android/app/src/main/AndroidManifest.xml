@@ -25,6 +25,14 @@
 
         </activity>
 
+        <!-- Feld auf dem Startbildschirm -->
+        <receiver android:name=".FeldWidget" android:exported="false" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/feld_info" />
+        </receiver>
+
         <!-- Geofences des Standort-Bausteins benutzt die App nicht -->
         <receiver android:name="com.capgo.capacitor_background_geolocation.GeofenceBroadcastReceiver" tools:node="remove" />
         <receiver android:name="com.capgo.capacitor_background_geolocation.GeofenceBootReceiver" tools:node="remove" />

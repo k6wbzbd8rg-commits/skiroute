@@ -920,7 +920,7 @@ async function takePos(p, knownAlt) {
   saveDraft();
   showMe(pos, acc);
   if (rec.route) navStep(pos, acc, ts);
-  lawStep();
+  lawStep(); feldTick();
   if (mapReady) {
     drawTrack();
     if (follow && mode === 'rec') {
@@ -1095,7 +1095,7 @@ async function stopRec() {
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
   document.body.classList.remove('recording'); $('banner').hidden = true;
   if (map) map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // Rand vom Mitführen der Karte wieder wegnehmen
-  const r = rec; rec = null;
+  const r = rec; rec = null; feldTick(true);
   if (r.pts.length < 2) { if (!r.sim) clearDraft(); toast(t('tooShort')); renderRec(); return; }
   if ($('rStop')) { $('rStop').disabled = true; $('rStop').textContent = t('recSaving'); }
   finishRec(r);
@@ -1249,12 +1249,13 @@ function renderProfile() {
     </div>
     <label class="f">${t('language')}<select id="pLang">${LANGS.map((l, i) => `<option value="${l}" ${l === lang ? 'selected' : ''}>${LANG_NAMES[i]}</option>`).join('')}</select></label>
     <div class="card stack"><h3>${t('locationTitle')}</h3><p class="mut">${t(profile.geo === 'granted' ? 'geoOn' : profile.geo === 'denied' ? 'geoOffHelp' : 'geoAsk')}</p><button class="btn alt" id="pGeo">${t('useLocation')}</button></div>
+    ${feldCard()}
     ${backupCard()}
     ${otherCard()}
     <p class="hint">${t(session() ? 'acPrivacy' : 'privacy')}</p>
     <a class="btn alt" href="${NATIVE ? PUBLIC_ROOT : ''}recht.html" target="_blank" rel="noopener">${t('legal')}</a>
     <button class="btn alt" id="pReset">${t('resetData')}</button><p class="hint">${t('resetBoth')}</p></div>`;
-  $('oGo').onclick = () => goOther(); bindBackup();
+  $('oGo').onclick = () => goOther(); bindBackup(); bindFeld();
   drawAccount();
   $('pName').oninput = (e) => { profile.name = e.target.value.trim(); saveProfile(); renderAvatar(); };
   $('pProfile').querySelectorAll('.lvl').forEach((g) => (g.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; profile.levels[g.dataset.a] = +b.dataset.l; profile.progress[g.dataset.a] = 0; saveProfile(); renderProfile(); refreshRoutes(); }));
@@ -1363,7 +1364,7 @@ function setLang(l) {
   document.title = APP.name + ': ' + areasOf(APP, false).map(([k]) => t('area_' + k)).join(', ');
   $('q').placeholder = t('searchPh'); $('q').setAttribute('aria-label', t('searchLong')); $('qClear').setAttribute('aria-label', t('close')); $('grab').setAttribute('aria-label', t('sheetSize'));
   $('bLayers').setAttribute('aria-label', t('layers')); $('bLocate').setAttribute('aria-label', t('myLocation')); $('b3d').setAttribute('aria-label', t('view3d'));
-  renderTabs(); renderAreas(); renderAvatar(); showTab(tabNow);
+  renderTabs(); renderAreas(); renderAvatar(); showTab(tabNow); feldTick();
 }
 
 /* ---------- Start ---------- */
@@ -1377,6 +1378,7 @@ if (dayOn() && marks().length) setTimeout(() => checkMarks().catch(console.error
 if (!backupStart() && !openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); else if (walkMoved()) walkNotice(); }
 addEventListener('hashchange', () => openLink(location.href));
 startAccount();
+startFeld();
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') {
   const first = !navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
   if (first) navigator.serviceWorker.addEventListener('controllerchange', () => placesReady.then(() => { // beim ersten Besuch kamen die Daten vor dem Speicher: noch einmal holen, damit es auch ohne Netz geht

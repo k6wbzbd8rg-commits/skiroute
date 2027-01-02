@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="feld_grund">#FFFFFF</color>
+    <color name="feld_grund_tour">#FFFFFF</color>
+    <color name="feld_flaeche">#EDF1F7</color>
+    <color name="feld_tinte">#0F1A2E</color>
+    <color name="feld_grau">#52607A</color>
+    <string name="feld_beschreibung">Offene Pisten, unterwegs die nächste Piste und deine Strecke</string>
+    <string name="feld_start">Öffne die App und schalte das Feld unter Profil ein.</string>
+</resources>
