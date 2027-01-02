@@ -1244,6 +1244,7 @@ function renderProfile() {
   $('pProfile').innerHTML = `<div class="inner">
     <h1>${t('tab_profile')}</h1>
     ${accountCard()}
+    ${aboCard()}
     <label class="f">${t('yourName')}<input type="text" id="pName" maxlength="40" value="${esc(profile.name)}"></label>
     <div class="card stack"><h3 id="thT">${t('theme')}</h3><div class="seg" id="pTheme" role="group" aria-labelledby="thT">${THEMES.map((k) => `<button data-v="${k}" aria-pressed="${themePick === k}">${t('theme_' + k)}</button>`).join('')}</div><p class="hint">${t('themeHint')}</p></div>
     <div class="card stack"><h3>${t('levelsTitle')}</h3><p class="hint">${t('levelsHint')}</p>
@@ -1257,7 +1258,7 @@ function renderProfile() {
     <a class="btn alt" href="${NATIVE ? PUBLIC_ROOT : ''}recht.html" target="_blank" rel="noopener">${t('legal')}</a>
     <button class="btn alt" id="pReset">${t('resetData')}</button><p class="hint">${t('resetBoth')}</p></div>`;
   $('oGo').onclick = () => goOther(); bindBackup();
-  drawAccount();
+  drawAccount(); drawAbo(); peekAbo();
   $('pName').oninput = (e) => { profile.name = e.target.value.trim(); saveProfile(); renderAvatar(); };
   $('pProfile').querySelectorAll('.lvl').forEach((g) => (g.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; profile.levels[g.dataset.a] = +b.dataset.l; profile.progress[g.dataset.a] = 0; saveProfile(); renderProfile(); refreshRoutes(); }));
   $('pTheme').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; setTheme(b.dataset.v); $('pTheme').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
