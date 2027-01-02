@@ -49,10 +49,10 @@ Object.assign(I18N, {
   soFail: ['Das hat gerade nicht geklappt. Versuche es später nochmal.', 'That did not work just now. Please try again later.', 'Ça n’a pas marché. Réessaie plus tard.', 'Non ha funzionato. Riprova più tardi.', 'Trenutno ni uspelo. Poskusi pozneje.', 'No ha funcionado. Inténtalo más tarde.', 'Dat lukte nu niet. Probeer het later opnieuw.', 'Nie udało się. Spróbuj później.'],
 });
 
-/* ---------- Welche Abfahrt gehört zu welchem Skigebiet? (data/gebiete-1.json, gebaut mit tools/gebiete) ---------- */
+/* ---------- Welche Abfahrt gehört zu welchem Skigebiet? (data/skigebiete-1.json, gebaut mit tools/gebiete) ---------- */
 let RESORTS = null, resortsLoading = null; // {name: Map Id → [Id, Name, Land], at: Map 'x,y' → Id}
 function loadResorts() {
-  return (resortsLoading ||= getJSON('data/gebiete-1.json').then((d) => {
+  return (resortsLoading ||= getJSON('data/skigebiete-1.json').then((d) => {
     if (!d) { resortsLoading = null; return false; }
     const at = new Map(); for (const [y, r] of Object.entries(d.c)) for (let i = 0; i < r.length; i += 2) at.set(r[i] + ',' + y, d.r[r[i + 1]][0]);
     RESORTS = { name: new Map(d.r.map((r) => [r[0], r])), at }; return true;

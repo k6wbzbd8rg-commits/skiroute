@@ -6,10 +6,10 @@ import os,sys,json,glob,shapely,pyarrow.fs as fs,pyarrow.dataset as ds,pyarrow.c
 app=sys.argv[1];REL=sys.argv[2] if len(sys.argv)>2 else '2026-12-16.0'
 s=fs.S3FileSystem(anonymous=True,region='us-west-2',proxy_options=os.environ.get('HTTPS_PROXY'))
 d=ds.dataset(f"overturemaps-us-west-2/release/{REL}/theme=divisions/type=division/",filesystem=s,format='parquet')
-F=(pc.field('bbox','xmin')>=4.9)&(pc.field('bbox','xmin')<17.1)&(pc.field('bbox','ymin')>=43.3)&(pc.field('bbox','ymin')<48.6)&pc.field('subtype').isin(['locality','county','region'])
+F=(pc.field('bbox','xmin')>=4.9)&(pc.field('bbox','xmin')<22.7)&(pc.field('bbox','ymin')>=43.3)&(pc.field('bbox','ymin')<49.7)&pc.field('subtype').isin(['locality','county','region'])
 tb=d.to_table(columns={'id':pc.field('id'),'st':pc.field('subtype'),'cl':pc.field('class'),'n':pc.field('names','primary'),'cm':pc.field('names','common'),'par':pc.field('parent_division_id'),'c':pc.field('country'),'pop':pc.field('population'),'g':pc.field('geometry')},filter=F).to_pylist()
-G=json.load(open(app+'/data/cells.json'));cell=G['cell'];ok=G['chunks'];byid={r['id']:r for r in tb}
-RANK={'city':0,'town':1,'village':2,None:3,'hamlet':4};LG=('de','it','fr','en','sl','rm','lld','fur')
+G=json.load(open(app+'/data/cells-2.json'));cell=G['cell'];ok=G['chunks'];byid={r['id']:r for r in tb}
+RANK={'city':0,'town':1,'village':2,None:3,'hamlet':4};LG=('de','it','fr','en','sl','sk','hu','rm','lld','fur')
 lifts=set()
 for f in glob.glob(app+'/data/c_*.json'):
     for l in json.load(open(f)).get('l') or []:

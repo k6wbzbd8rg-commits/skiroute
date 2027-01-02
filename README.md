@@ -21,7 +21,11 @@ Alle Skripte und Daten sind gemeinsam. `touren/` enthält nur `index.html`, Mani
 - **Wandern** gehörte bis Dezember 2026 zu SkiRoute. Wer es dort benutzt hat, bekommt einmal einen Hinweis (`walkNotice`). Das Logbuch zeigt Touren der anderen App zum Aufklappen.
 - **Speicher:** Touren, Profil, Freunde und Meldungen sind gemeinsam. Laufende Aufnahme, letzte Route und Kartenebenen hat jede App für sich (`appKey`). Vom iPhone-Home-Bildschirm gestartete Web-Apps haben jeweils einen eigenen Speicher.
 
-- **Neue Tourendaten:** `data/cells.json` ist ein kleiner Auszug aus `data/places.json` (`cell`, `chunks`), damit Karte und Liste vor den Ortsnamen da sind. Kommen Kacheln dazu, beide unter neuem Namen anlegen.
+- **Neue Tourendaten:** `data/cells-2.json` ist ein kleiner Auszug aus `data/places-2.json` (`cell`, `chunks`), damit Karte und Liste vor den Ortsnamen da sind. Kommen Kacheln dazu, beide unter neuem Namen anlegen.
+
+## Skigebiete und Tourenorte nach Land
+
+`gebiete.js` nutzt `data/gebiete-1.json` für Suche, „in der Nähe“, Planer und die Auswahl nach Land (AT, CH, FR, IT, DE, SI, SK, HU, LI). Gebaut und erweitert wird mit `tools/laender` (Anleitung dort). `node tests/laender.cjs` prüft das.
 
 ## Ortssuche
 
@@ -87,7 +91,7 @@ Tempo zählt in der Rangliste absichtlich nicht, simulierte Touren auch nicht.
 - **Kein freier Chat:** Zwischen Leuten gibt es nur feste Grüße, damit niemand Nachrichten prüfen muss.
 - **Live-Standort** (`live.js`): anfangs aus. Freunde sehen sich auf der Karte nur gegenseitig: beide haben einander ausgewählt, beide teilen gerade, höchstens 15 km Abstand. Alle 15 Sekunden geht der letzte Punkt an den Server, gespeichert wird kein Weg. Es endet nach der gewählten Zeit (höchstens 8 Stunden). Läuft nur bei offener App, ein Browser ortet im Hintergrund nicht.
 - **Meldungen prüfen:** im Supabase-Dashboard in der Tabelle `reports`. `nick` ist der gemeldete Name, `whom` das Konto. Ab drei Meldungen wegen des Namens ist er für andere verborgen. Zeilen löschen zeigt ihn wieder, die Zeile des Kontos in `people` löschen nimmt die Person aus allen Listen.
-- **Skigebiete:** `data/gebiete-1.json`, gebaut mit `tools/gebiete/bauen.py` aus den Pisten und Liften in `data/c_*.json` und den Namen von LiftRadar (CC BY 4.0). Kleine Lifte ohne Eintrag zählen für keinen Wettbewerb. Die Kennungen stehen in der Datenbank, beim Neubauen also nicht ändern.
+- **Skigebiete:** `data/skigebiete-1.json`, gebaut mit `tools/gebiete/bauen.py` aus den Pisten und Liften in `data/c_*.json` und den Namen von LiftRadar (CC BY 4.0). Kleine Lifte ohne Eintrag zählen für keinen Wettbewerb. Die Kennungen stehen in der Datenbank, beim Neubauen also nicht ändern.
 
 ## Gefahrenmeldungen für alle
 
@@ -116,7 +120,7 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 `voice.js` spricht unterwegs mit der Stimme des Handys (`sr.voice`, für beide Apps, anfangs aus): nächster Lift oder nächste Piste, jeder Kilometer, Ziel, Abweichung und Warnungen. Alles, was über `say()` oder `alarm()` läuft, wird mitgesprochen. `node tests/voice.cjs` prüft das mit einer nachgestellten Stimme.
 
-`replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve. Dort lässt sich eine Aufnahme auch kürzen, wenn das Stoppen vergessen wurde. Endet die Aufnahme mit einer Fahrt in Auto, Bus oder Zug (`Track.drive`), erscheint unterwegs ein stiller Hinweis, und nach dem Speichern lässt sich die Fahrt abschneiden.
+`replay.js` zeigt das Tempo an jedem Punkt einer gespeicherten Aufnahme, als Farbe auf der Karte und als Kurve. Beim Skifahren steht dabei, auf welcher Piste der Punkt liegt (`Track.onPiste`, aus den OpenStreetMap-Linien im Umkreis von 80 m), dazu je Piste Länge, Zeit, Durchschnitt und Höchsttempo. Die Namen werden beim Öffnen berechnet und nicht gespeichert. Ohne Kartendaten der Gegend fehlen sie, das Tempo bleibt. Liegen zwei Pisten sehr dicht nebeneinander, kann die falsche dastehen. Dort lässt sich eine Aufnahme auch kürzen, wenn das Stoppen vergessen wurde. Endet die Aufnahme mit einer Fahrt in Auto, Bus oder Zug (`Track.drive`), erscheint unterwegs ein stiller Hinweis, und nach dem Speichern lässt sich die Fahrt abschneiden.
 
 **Lifte:** Fahrten an bekannten Liften erkennt `track.js` von Station zu Station (`rides`), mit gleichmäßiger Höhe dazwischen. So zählen auch Talfahrten und Übungslifte richtig. Bleibt das GPS 25 Sekunden aus, meldet die App das groß und mit Ton.
 
@@ -124,7 +128,7 @@ Eine laufende Aufnahme wird alle 15 Sekunden auf dem Gerät gesichert. Beendet d
 
 ## Lawinenlage und Meldungen
 
-`safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-1.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr. Lawinenprobleme mit Höhe und Hangrichtung kommen je Warndienst aus `<Tag>-<Dienst>.json` am selben Ort, erst wenn eine Lawinenkarte zu sehen ist (meist 2 bis 4 KB, Schweiz 130 KB). Frankreich liefert dort keine Probleme. Sie erklären nur und ändern keine Warnung.
+`safety.js` holt die Gefahrenstufen aller europäischen Warndienste von `static.avalanche.report` (dieselbe Datei nutzt lawinen.report für seine Karte) und ordnet sie über `data/lawine-regionen-2.json` dem Ort zu. Die Regionen stammen aus [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0), gebaut mit `tools/lawine-regionen.mjs`; sie ändern sich meist einmal im Jahr. Lawinenprobleme mit Höhe und Hangrichtung kommen je Warndienst aus `<Tag>-<Dienst>.json` am selben Ort, erst wenn eine Lawinenkarte zu sehen ist (meist 2 bis 4 KB, Schweiz 130 KB). Frankreich liefert dort keine Probleme. Sie erklären nur und ändern keine Warnung.
 
 - **Stufe 1 und 2:** Hinweis, nie „sicher“.
 - **Stufe 3:** deutliche Warnung und Nachfrage vor der Aufnahme. Abraten, wenn schon die Spur 30° oder steiler ist.
