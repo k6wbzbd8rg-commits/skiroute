@@ -302,10 +302,10 @@ async function initMap() {
     store.set('sr.view', { c: map.getCenter().toArray(), z: map.getZoom() }); refreshRoutes(); reviveBase(); });
   map.on('click', (e) => { if (replay) replay.tap(e.lngLat.toArray()); });
   map.on('click', 'shut', (e) => { if (mode === 'map' && !replay) { e.preventDefault(); shutInfo(e.features[0].properties.id); } });
+  map.on('click', 'hz', (e) => { if (e.defaultPrevented || replay) return; const h = allHazards().find((x) => hzKey(x) === e.features[0].properties.key); if (h) { e.preventDefault(); openHazard(h); } });
   map.on('click', 'routes-hit', (e) => { if (e.defaultPrevented) return; if (mode !== 'map' || !e.features.length) return;
     const p = e.lngLat.toArray(), off = (id) => { const r = ROUTES.get(id); return r ? Math.min(...[r.ll, ...r.extra].filter((l) => l.length > 1).map((l) => nearestOnLine(p, l).d)) : Infinity; };
     openRoute([...new Set(e.features.map((f) => f.properties.id))].map((id) => [off(id), id]).sort((a, b) => a[0] - b[0])[0][1]); }); // mehrere Linien unter dem Finger: die nächste
-  map.on('click', 'hz', (e) => { const h = hazards().find((x) => x.at === e.features[0].properties.at); if (h) openHazard(h); });
   map.on('mouseenter', 'routes-hit', () => (map.getCanvas().style.cursor = 'pointer'));
   map.on('mouseleave', 'routes-hit', () => (map.getCanvas().style.cursor = ''));
 }
@@ -343,7 +343,7 @@ function addLayers() {
   map.addLayer({ id: 'speed-case', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } });
   map.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': 5 } });
   map.addSource('hz', { type: 'geojson', data: fc([]) });
-  map.addLayer({ id: 'hz', type: 'circle', source: 'hz', paint: { 'circle-radius': 9, 'circle-color': ['case', ['get', 'old'], '#9ca3af', '#dc2626'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'hz', type: 'circle', source: 'hz', paint: { 'circle-radius': 9, 'circle-color': ['case', ['get', 'old'], '#9ca3af', ['get', 'soft'], '#f59e0b', '#dc2626'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
   drawHazards();
 }
 function arrowImg() { // Pfeil in Fahrtrichtung
@@ -380,7 +380,7 @@ addEventListener('online', async () => { baseTry = 0; reviveBase(); loadLaw(true
 async function refreshRoutes() {
   if (!mapReady) return;
   if (!GRID) { await gridReady; if (!GRID) await loadPlaces(); if (!GRID) { if (mode === 'map' && !selected) renderSheet(); return; } }
-  const no = ++refreshNo;
+  const no = ++refreshNo; hazView();
   const z = map.getZoom(), b = map.getBounds();
   const A = AREAS[area];
   if (z < 8 || A.soon) { startPlaces(); pending = false; map.getSource('routes').setData(fc([])); map.getSource('lifts').setData(fc([])); lastList = []; drawShut(); if (mode === 'map' && !selected) renderSheet(); return; }
@@ -551,6 +551,7 @@ function renderDetail() {
   const exp = expectedH(r), base = expectedH(r, area, false);
   body.innerHTML = `<div class="stack">
     <div class="row" style="flex-wrap:nowrap;gap:12px">${gradeBadge(r)}<div style="flex:1;min-width:0"><h2>${esc(title(r))}</h2><div class="row small mut">${t('area_' + area)}${r.noGrade || r.noAlt ? '' : ' · ' + t('grade' + r.grade)} ${fitTag(r)}</div></div><button class="icon" id="dClose" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
+    ${hazForRoute(r)}
     <div class="stats">
       <div class="stat"><b>${fmtDist(lenOf(r))}</b><span>${t('length')}</span></div>
       ${r.noAlt || r.circuit ? '' : r.kind === 'p' ? `<div class="stat"><b class="dnc">↓ ${fmtN(r.drop)} m</b><span>${t('descent')}</span></div>` : `<div class="stat"><b class="upc">↑ ${fmtN(r.gain)} m</b><span>${t('ascent')}</span></div>`}
@@ -818,7 +819,7 @@ async function startRec(simulated, resumed) {
   if (!simulated && !resumed) { // die Abfragen können bei schlechtem Netz Sekunden dauern: Knopf sperren und sagen, was läuft
     if (gating) return; gating = true; const b = $('rStart'), was = b?.innerHTML; if (b) { b.disabled = true; b.textContent = t('gateCheck'); }
     if (lawKind(area, navRoute)) { loadLaw(); if (navRoute) terrainOf(navRoute).catch(() => {}); }
-    let ok = false; try { ok = (await shutGate(navRoute)) && (await lawGate(navRoute)); } finally { gating = false; if (b?.isConnected) { b.disabled = false; b.innerHTML = was; } }
+    let ok = false; try { ok = (await shutGate(navRoute)) && (await lawGate(navRoute)) && (await hazGate(navRoute)); } finally { gating = false; if (b?.isConnected) { b.disabled = false; b.innerHTML = was; } }
     if (!ok || rec) return;
   }
   if (!simulated && !(await lockRec())) return toast(t('recOther'), 7000);
@@ -848,7 +849,7 @@ function gpsCheck() {
   if (bad === (rec.gpsBad || null)) return !bad;
   rec.gpsBad = bad;
   if (!bad) { ban.hidden = true; return true; }
-  ban.hidden = false; ban.className = 'banner bad'; ban.innerHTML = `${esc(t(bad))}${hazards().length ? ' ' + esc(t('hzOff')) : ''} <button class="btn alt" id="gpsAgain">${t('gpsAgain')}</button>`;
+  ban.hidden = false; ban.className = 'banner bad'; ban.innerHTML = `${esc(t(bad))}${allHazards().length ? ' ' + esc(t('hzOff')) : ''} <button class="btn alt" id="gpsAgain">${t('gpsAgain')}</button>`;
   $('gpsAgain').onclick = () => { rec.denied = false; startWatch(); rec.gpsBad = null; ban.hidden = true; toast(t('locating')); };
   if (bad !== 'gpsRough') alarmBeep(); say(t(bad));
   return false;
@@ -919,7 +920,7 @@ async function takePos(p, knownAlt) {
   saveDraft();
   showMe(pos, acc);
   if (rec.route) navStep(pos, acc, ts);
-  lawStep();
+  lawStep(); hazWatch(pos);
   if (mapReady) {
     drawTrack();
     if (follow && mode === 'rec') {
@@ -1375,7 +1376,7 @@ if (dayOn() && marks().length) setTimeout(() => checkMarks().catch(console.error
 
 if (!backupStart() && !openLink(location.href)) { if (!isOnboarded()) onboarding(0); else if (profile.splitNew && APP === APPS.ski && !location.hash) splitNotice(); else if (walkMoved()) walkNotice(); }
 addEventListener('hashchange', () => openLink(location.href));
-startAccount();
+startAccount(); startMelden();
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') {
   const first = !navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
   if (first) navigator.serviceWorker.addEventListener('controllerchange', () => placesReady.then(() => { // beim ersten Besuch kamen die Daten vor dem Speicher: noch einmal holen, damit es auch ohne Netz geht

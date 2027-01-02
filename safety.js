@@ -276,7 +276,7 @@ function lawStep() { if (rec && !rec.sim && Date.now() - (rec.lawAt || 0) > 5 * 
 /* iPhones vibrieren aus dem Browser nicht, deshalb zusätzlich ein Ton. Den erlaubt der Browser erst nach einem Tippen. */
 let alarmCtx = null; const alarms = new Map();
 document.addEventListener('click', (e) => {
-  if (!e.target.closest?.('#rStart,#dResume,#lawGo')) return;
+  if (!e.target.closest?.('#rStart,#dResume,#lawGo,#hzGo')) return;
   try { alarmCtx ||= new (window.AudioContext || window.webkitAudioContext)(); alarmCtx.resume().catch(() => {}); } catch {}
 }, true);
 function alarmBeep() {
@@ -301,11 +301,14 @@ async function lawWatch(place) {
 /* ---------- Meldungen von unterwegs ---------- */
 const HZ_ACUTE = ['whumpf', 'freshav', 'cracks']; // Alarmzeichen für Lawinen
 const HZ_SNOW = ['whumpf', 'freshav', 'cracks', 'drift'], HZ_PLACE = ['crevasse', 'avalanche', 'fall', 'rockfall', 'cornice', 'other'];
+const HZ_WAY = ['closed', 'block', 'ice', 'bare', 'lift']; // auf Piste oder Weg
+const HZ_SOFT = ['ice', 'bare', 'lift'];                  // alltäglich: kurzer Hinweis statt Alarm
+const hzKeep = (k) => (HZ_SNOW.includes(k) ? 2 : k === 'lift' ? 0.25 : HZ_WAY.includes(k) ? 1 : 180) * 864e5; // so lange gilt eine Meldung, gleich in konto/datenbank.sql (sr_hz_keep)
 const hazards = () => { const h = store.get('sr.hazards', []); return Array.isArray(h) ? h.filter((x) => x && okSpot(x.c) && x.at) : []; };
 const saveHazards = (h) => { store.set('sr.hazards', h); drawHazards(); };
 const hzAge = (at) => `${fmtDate(at)}, ${clockTime(at)}`;
-const hzOld = (h) => Date.now() - h.at > (HZ_SNOW.includes(h.k) ? 2 : 180) * 864e5; // Schnee ändert sich schnell, Spalten und Steinschlag über die Saison
-function drawHazards() { const s = map?.getSource('hz'); s && s.setData(fc(hazards().map((h) => ({ type: 'Feature', properties: { at: h.at, old: hzOld(h) }, geometry: { type: 'Point', coordinates: h.c } })))); }
+const hzOld = (h) => Date.now() - (h.last || h.at) > hzKeep(h.k); // Schnee ändert sich schnell, Spalten und Steinschlag über die Saison
+function drawHazards() { const s = map?.getSource('hz'); s && s.setData(fc(allHazards().map((h) => ({ type: 'Feature', properties: { key: hzKey(h), old: hzOld(h), soft: HZ_SOFT.includes(h.k) }, geometry: { type: 'Point', coordinates: h.c } })))); }
 let hzAcc = 0; // Genauigkeit der letzten Abfrage in m
 function hzPosition() { // aktuelle Position, notfalls frisch abgefragt
   const p = rec && !rec.sim ? rec.pts.at(-1) : null; if (p && Date.now() - p.t < 60000) { hzAcc = 0; return Promise.resolve(p.c); } // nur, wenn der Punkt frisch und echt ist
@@ -318,36 +321,39 @@ async function reportHazard() {
   if (hzAcc > 200) return toast(t('hzVague', { d: fmtDist(hzAcc) }), 7000); // eine Meldung am falschen Hang schadet mehr, als sie nützt
   let k = null;
   const group = (h, list) => `<b>${t(h)}</b><div class="chips">${list.map((x) => `<button data-k="${x}" aria-pressed="false">${t('hz_' + x)}</button>`).join('')}</div>`;
-  openDialog(`<h2>${t('reportHazard')}</h2><p class="hint">${t('hzHow')}</p>${hzAcc > 50 ? `<p class="warn">${t('hzRough', { d: fmtDist(hzAcc) })}</p>` : ''}<div class="stack">${group('hzSnow', HZ_SNOW)}${group('hzSpot', HZ_PLACE)}
+  openDialog(`<h2>${t('reportHazard')}</h2><p class="hint">${t('hzHow')}</p>${hzAcc > 50 ? `<p class="warn">${t('hzRough', { d: fmtDist(hzAcc) })}</p>` : ''}<div class="stack">${(area === 'ski' ? [['hzWay', HZ_WAY], ['hzSnow', HZ_SNOW], ['hzSpot', HZ_PLACE]] : [['hzSnow', HZ_SNOW], ['hzSpot', HZ_PLACE], ['hzWay', HZ_WAY.filter((x) => x !== 'lift')]]).map((g) => group(...g)).join('')}
     <label class="f">${t('hzNote')}<input type="text" id="hzText" maxlength="140"></label></div>
-    <button class="btn wide" id="hzSave" disabled>${t('hzSave')}</button><button class="btn alt wide" id="dCancel">${t('cancel')}</button>`);
-  $('dlgBody').querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { k = b.dataset.k; $('dlgBody').querySelectorAll('[data-k]').forEach((x) => x.setAttribute('aria-pressed', x === b)); $('hzSave').disabled = false; }));
-  $('hzSave').onclick = () => {
-    const h = { k, c: c.map((v) => +v.toFixed(5)), at: Date.now(), n: $('hzText').value.trim() || undefined }; saveHazards([...hazards(), h]); if (rec) (rec.hzOn ||= {})[h.at] = 1; lawRefreshSafe(); // vor der eigenen Meldung nicht sofort warnen
-    openHazard(h, t('hazardSaved'));
+    ${CLOUD_ON ? `<button class="btn wide" id="hzPub" disabled>${t('gmAll')}</button><p class="hint" id="hzPubHow">${t('gmAllHow')}</p><button class="btn alt wide" id="hzSave" disabled>${t('gmMine')}</button>` : `<button class="btn wide" id="hzSave" disabled>${t('hzSave')}</button>`}<button class="btn alt wide" id="dCancel">${t('cancel')}</button>`);
+  $('dlgBody').querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { k = b.dataset.k; $('dlgBody').querySelectorAll('[data-k]').forEach((x) => x.setAttribute('aria-pressed', x === b)); $('hzSave').disabled = false; if ($('hzPub')) { const no = !pubKind(k) || acc > HZ_PUB_ACC; $('hzPub').disabled = no; $('hzPubHow').textContent = t(no ? 'gmAllNot' : 'gmAllHow'); } }));
+  const acc = hzAcc, keep = (pub) => {
+    const h = { k, c: c.map((v) => +v.toFixed(5)), at: Date.now(), n: $('hzText').value.trim() || undefined, ...(pub && { pub: 1 }) }; saveHazards([...hazards(), h]); if (rec) (rec.hzOn ||= {})[h.at] = 1; lawRefreshSafe(); return h; // vor der eigenen Meldung nicht sofort warnen
   };
+  $('hzSave').onclick = () => openHazard(keep(false), t('hazardSaved'));
+  if ($('hzPub')) $('hzPub').onclick = () => hzPublish(keep(true));
   $('dCancel').onclick = closeDialog;
 }
 const lawRefreshSafe = () => { if (tabNow === 'safe') renderSafe(); };
-function openHazard(h, lead) {
-  openDialog(`<h2>⚠ ${t('hz_' + h.k)}</h2>${lead ? `<p>${lead}</p>` : ''}${HZ_ACUTE.includes(h.k) && !hzOld(h) ? `<div class="law stop" role="alert"><b>${t('hzAcute')}</b></div>` : ''}<p class="mut">${hzAge(h.at)}${h.from ? ' · ' + t('hzFrom') : ''}${hzOld(h) ? ' · <b>' + t('hzStale') + '</b>' : ''}<br>${h.c[1].toFixed(5)}, ${h.c[0].toFixed(5)}</p>${h.n ? `<p>${esc(h.n)}</p>` : ''}
-    ${HZ_SNOW.includes(h.k) ? `<p class="hint">${t('hzSnowHint')}</p>` : ''}${lead ? `<p class="hint">${t('hzShareHint')}</p>` : ''}
-    <button class="btn wide" id="hzShare">${t('hzShare')}</button>${rec ? '' : `<button class="btn alt wide" id="hzMap">${t('hzMap')}</button>`}<button class="btn alt wide" id="hzDel">${t('delete')}</button><button class="btn alt wide" id="hzOk">${t('close')}</button>`);
-  $('hzShare').onclick = () => shareHazard(h); $('hzOk').onclick = closeDialog;
+function openHazard(h, lead) { // eigene Meldung vom Gerät oder eine aus dem Netz (h.id)
+  const net = h.id ? h : netOf(h), mine = !h.id || h.me === 'own';
+  openDialog(`<h2>⚠ ${t('hz_' + h.k)}</h2>${lead ? `<p>${lead}</p>` : ''}${HZ_ACUTE.includes(h.k) && !hzOld(h) ? `<div class="law stop" role="alert"><b>${t('hzAcute')}</b></div>` : ''}<p class="mut">${hzAge(h.at)}${h.from ? ' · ' + t('hzFrom') : ''}${hzOld(h) ? ' · <b>' + t('hzStale') + '</b>' : ''}<br>${h.c[1].toFixed(5)}, ${h.c[0].toFixed(5)}</p>${h.n && !h.id ? `<p>${esc(h.n)}</p>` : ''}
+    ${net ? hzNetInfo(net) : h.pub && !lead ? `<p class="warn">${t(signedIn() ? 'gmWait' : 'gmLogin')}</p>` : ''}${net && !mine ? hzVoteHtml(net) : ''}
+    ${HZ_SNOW.includes(h.k) ? `<p class="hint">${t('hzSnowHint')}</p>` : ''}${lead && !h.pub && !h.sid ? `<p class="hint">${t('hzShareHint')}</p>` : ''}
+    <button class="btn ${net && !mine ? 'alt ' : ''}wide" id="hzShare">${t('hzShare')}</button>${rec ? '' : `<button class="btn alt wide" id="hzMap">${t('hzMap')}</button>`}${mine ? `<button class="btn alt wide" id="hzDel">${t(net || h.sid ? 'gmDrop' : 'delete')}</button>` : ''}<button class="btn alt wide" id="hzOk">${t('close')}</button>`);
+  $('hzShare').onclick = () => shareHazard(h); $('hzOk').onclick = closeDialog; if (net && !mine) hzVoteBind(net);
   if ($('hzMap')) $('hzMap').onclick = () => { closeDialog(); selected = null; setSel(null); showTab('map'); setSheet(0); map.flyTo({ center: h.c, zoom: 14 }); };
-  let sure = false; $('hzDel').onclick = () => { if (!sure) { sure = true; $('hzDel').textContent = t('hzDelSure'); return; } saveHazards(hazards().filter((x) => x.at !== h.at)); closeDialog(); lawRefreshSafe(); };
+  let sure = false; if (mine) $('hzDel').onclick = () => { if (!sure) { sure = true; $('hzDel').textContent = t('hzDelSure'); return; } if (net || h.sid || h.pub) hzWithdraw(h); saveHazards(hazards().filter((x) => x.at !== h.at)); closeDialog(); lawRefreshSafe(); };
 }
 async function shareHazard(h) { // die ganze Meldung steckt im Link, ein Server ist nicht nötig
   const base = shareBase();
-  const url = `${base}#m=${h.k},${h.c[0]},${h.c[1]},${h.at}${h.n ? ',' + encodeURIComponent(h.n) : ''}`;
-  const text = `⚠ ${t('hz_' + h.k)} · ${hzAge(h.at)}${h.n ? ' · ' + h.n : ''}\n${h.c[1].toFixed(5)}, ${h.c[0].toFixed(5)}`;
+  const url = `${base}#m=${h.k},${h.c[0]},${h.c[1]},${h.at}${h.n && !h.id ? ',' + encodeURIComponent(h.n) : ''}`;
+  const text = `⚠ ${t('hz_' + h.k)} · ${hzAge(h.at)}${h.n && !h.id ? ' · ' + h.n : ''}\n${h.c[1].toFixed(5)}, ${h.c[0].toFixed(5)}`;
   if (navigator.share) { try { await navigator.share({ text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text + '\n' + url); toast(t('hzCopied')); } catch { openDialog(`<h2>${t('hzShare')}</h2><textarea rows="5" readonly>${esc(text + '\n' + url)}</textarea><button class="btn wide" id="hzOk">${t('close')}</button>`); $('hzOk').onclick = closeDialog; }
 }
 function parseHazard(hash) {
   const m = /^#m=(\w+),(-?[\d.]+),(-?[\d.]+),(\d{13})(?:,(.*))?$/.exec(hash); if (!m) return null;
   const c = [+m[2], +m[3]], at = +m[4]; let n; try { n = m[5] ? decodeURIComponent(m[5]).slice(0, 140) : undefined; } catch {}
-  if (![...HZ_SNOW, ...HZ_PLACE].includes(m[1]) || !(c[0] > 3.5 && c[0] < 18.5 && c[1] > 42.8 && c[1] < 49.2) || at > Date.now() + 36e5) return null;
+  if (![...HZ_SNOW, ...HZ_PLACE, ...HZ_WAY].includes(m[1]) || !(c[0] > 3.5 && c[0] < 18.5 && c[1] > 42.8 && c[1] < 49.2) || at > Date.now() + 36e5) return null;
   return { k: m[1], c, at, n, from: 1 };
 }
 async function openHazardLink() {
@@ -364,15 +370,17 @@ const HZ_ACC = 60; // ungenauer sagt eine Messung nichts mehr über 120 m Abstan
 function hazardStep(pos, acc = 0, v = 0) { // pos: gemessener Ort, v: m/s
   const on = (rec.hzOn ||= {}), near = [], rough = acc > 35, before = rec.hzHit || {}; let fresh = false; rec.hzHit = {}; // je Meldung einmal, wieder scharf ab 250 m Abstand (Rückweg)
   rec.hzTr = rough ? [] : [...(rec.hzTr || []), pos].slice(-6); const from = rec.hzTr.length === 6 && v > 8 ? rec.hzTr[0] : null; // Richtung über die letzten 5 Messungen
-  for (const h of hazards()) {
-    const d = hav(pos, h.c); if (d > 250 + (rough ? acc : 0)) delete on[h.at];
+  for (const h of allHazards()) {
+    const key = hzKey(h), d = hav(pos, h.c); if (d > 250 + (rough ? acc : 0)) delete on[key];
     let lim = 120; // auf schneller Abfahrt 15 Sekunden vorher warnen, wenn der Kurs auf unter 50 m heranführt
     if (from) { const a = hav(from, h.c), b = hav(from, pos), al = b ? (a * a + b * b - d * d) / (2 * b) : 0; if (al > b && a * a - al * al < 2500) lim = Math.max(120, Math.min(220, v * 15)); }
     if (d >= lim || hzOld(h)) continue;
-    if (rough) { rec.hzHit[h.at] = 1; if (!before[h.at]) continue; } // ungenau: erst beim zweiten Mal hintereinander
-    near.push([d, h]); if (!on[h.at]) { on[h.at] = 1; fresh = true; }
+    if (rough) { rec.hzHit[key] = 1; if (!before[key]) continue; } // ungenau: erst beim zweiten Mal hintereinander
+    near.push([d, h]); if (!on[key]) { on[key] = 1; fresh = true; }
   }
-  if (fresh) alarm('hz', near.sort((a, b) => a[0] - b[0]).map(([d, h]) => `${t('hazardNear', { k: t('hz_' + h.k), d: fmtDist(d) })} (${fmtDate(h.at)})`).join(' · '));
+  if (!fresh) return;
+  const text = near.sort((a, b) => a[0] - b[0]).map(([d, h]) => `${t('hazardNear', { k: t('hz_' + h.k), d: fmtDist(d) })} (${fmtDate(h.last || h.at)})`).join(' · ');
+  if (near.every(([, h]) => HZ_SOFT.includes(h.k))) { toast('⚠ ' + text, 8000); speak(text, true); } else hzAlarm('hz', text);
 }
 
 /* ---------- Seite Sicherheit ---------- */
@@ -391,9 +399,10 @@ function renderSafe() {
     <p class="hint">${t('lawWatchHint')}</p>
     <div class="card stack"><h3>${t('hazardsTitle')}</h3><p class="mut">${t('hazardsText')}</p><button class="btn" id="sHz">⚠ ${t('reportHazard')}</button>
       ${hz.map((h, i) => `<div class="row between" style="flex-wrap:nowrap"><button class="ritem" data-hz="${i}"><span class="txt"><b>⚠ ${t('hz_' + h.k)}</b><span class="meta">${hzAge(h.at)}${h.from ? ' · ' + t('hzFrom') : ''}${hzOld(h) ? ' · ' + t('hzStale') : ''}</span></span></button></div>`).reverse().join('') || `<p class="small mut">${t('noHazards')}</p>`}</div>
+    ${hzAround(here)}
     <div class="card stack"><h3>${t('gearTitle')}</h3><p class="mut">${t('gearText')}</p></div></div>`;
   $('pSafe').querySelectorAll('[data-hz]').forEach((b) => (b.onclick = () => openHazard(hz[+b.dataset.hz])));
-  $('sHz').onclick = reportHazard;
+  $('sHz').onclick = reportHazard; hzAroundBind(here);
   $('sPos').onclick = () => {
     const old = lastPos || store.get('sr.lastPos', null), keep = old?.c?.length === 2 && old.c.every(Number.isFinite) && Date.now() - old.t < 12 * 3600000 ? old : null; // höchstens 12 Stunden alt
     const q = (rec && !rec.sim ? rec.pts.at(-1) : null) || keep, out = (s, c, ms) => { const el = $('posOut'), b = $('sSend'); if (!el) return; el.hidden = false; el.innerHTML = s; b.hidden = false; b.onclick = () => sendLink(t('posTitle'), `${t('posTitle')}: ${c[1].toFixed(5)}, ${c[0].toFixed(5)} (${fmtDate(ms)}, ${clockTime(ms)})`, `https://www.openstreetmap.org/?mlat=${c[1].toFixed(5)}&mlon=${c[0].toFixed(5)}#map=16/${c[1].toFixed(5)}/${c[0].toFixed(5)}`); };

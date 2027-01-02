@@ -430,6 +430,7 @@ function renderPlan() {
   body.innerHTML = `<div class="stack">
     <div class="row" style="flex-wrap:nowrap;gap:12px">${gradeBadge(r)}<div style="flex:1;min-width:0"><h2>${esc(title(r))}</h2><span class="small mut">✨ ${t('planMade')}</span></div><button class="icon" id="dClose" aria-label="${t('close')}" style="color:var(--mut)">✕</button></div>
     ${ski && r.at ? `<p class="small">🕘 ${t('planFromTo', { s: startText(r), t: atH(r, r.planH) })}</p>` : ''}
+    ${hazForRoute(r)}
     ${r.other ? famCard(r) : ''}
     <div class="stats">${ski ? stat(fmtDur(r.planH * 3600000), 'duration') + stat(fmtDist(S.runM), 'planPistes') + stat(S.lifts, 'lifts') + stat(fmtN(Math.round(S.down)) + ' m', 'planDown', 'dnc') + stat(fmtN(r.top) + ' m', 'highest')
     : stat(fmtDur((match ? r.fullH : r.planH) * 3600000), match && !r.loop ? (r.area === 'skitour' ? 'timeAllSki' : 'timeAllFoot') : 'timeForYou') + stat(fmtDist(r.len), 'length') + stat(fmtN(r.gain) + ' m', 'ascent', 'upc') + stat(fmtN(r.top) + ' m', 'highest') + `<div class="stat"><b id="steepV">${steepText(r)}</b><span>${t('steepest')}</span></div>` + stat(t(thereBack(r) ? 'timeAllFoot' : r.loop ? 'loop' : 'oneWay'), 'type')}</div>
